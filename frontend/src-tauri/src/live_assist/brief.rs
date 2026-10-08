@@ -109,7 +109,7 @@ pub fn current() -> MeetingBrief {
 /// Load the saved brief into memory (called once at startup).
 pub fn load_into_memory<R: Runtime>(app: &AppHandle<R>) {
     let brief = app
-        .store(STORE_FILE)
+        .store(crate::paths::store_path(STORE_FILE))
         .ok()
         .and_then(|store| store.get(STORE_KEY))
         .and_then(|value| serde_json::from_value::<MeetingBrief>(value).ok())
@@ -123,7 +123,7 @@ pub fn load_into_memory<R: Runtime>(app: &AppHandle<R>) {
 pub fn save<R: Runtime>(app: &AppHandle<R>, brief: MeetingBrief) -> Result<MeetingBrief, String> {
     let brief = brief.normalized();
     let store = app
-        .store(STORE_FILE)
+        .store(crate::paths::store_path(STORE_FILE))
         .map_err(|e| format!("Failed to open meeting brief storage: {}", e))?;
     store.set(STORE_KEY, serde_json::to_value(&brief).map_err(|e| e.to_string())?);
     store

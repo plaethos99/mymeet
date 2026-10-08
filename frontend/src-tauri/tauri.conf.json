@@ -18,7 +18,9 @@
         "resizable": true,
         "fullscreen": false,
         "theme": "Light",
-        "decorations": true
+        "decorations": true,
+        "label": "main",
+        "create": false
       }
     ],
     "macOSPrivateApi": true,

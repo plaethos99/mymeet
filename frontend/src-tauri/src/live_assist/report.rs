@@ -23,6 +23,7 @@ use std::sync::LazyLock;
 use std::time::Duration;
 use tauri::{AppHandle, Manager, Runtime, State};
 use tokio_util::sync::CancellationToken;
+use crate::paths::PortablePaths;
 
 const REPORT_FILE: &str = "meeting-report.md";
 const HTML_FILE: &str = "meeting-report.html";
@@ -575,7 +576,7 @@ fn report_dir<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) -> Result<PathBu
     }
     let dir = app
         .path()
-        .app_data_dir()
+        .app_data_dir_portable()
         .map_err(|e| format!("Could not find the app data folder: {}", e))?
         .join("exports")
         .join(safe);
@@ -667,27 +668,41 @@ pub async fn live_assist_generate_report<R: Runtime>(
     let cancel = CancellationToken::new();
     let mut errors = Vec::new();
     for step in model_settings.chain.iter().filter(|s| s.enabled) {
-        let key = super::commands::api_key_for(step.backend, &model_settings, &state).await;
-        let mut request = match build_request(step, &model_settings, key, &messages) {
-            Ok(request) => request,
-            Err(e) => {
-                errors.push(format!("{}: {}", step.label(), e));
-                continue;
+        // Get the model's JSON answer: the built-in model returns it at once,
+        // cloud models stream it.
+        let (text, model) = if step.backend == super::settings::Backend::Local {
+            info!("Live Assist: writing meeting report for {} offline with {}", meeting_id, step.label());
+            match super::local::generate(&app, &step.model, &messages, &cancel).await {
+                Ok(text) => (text, step.model.clone()),
+                Err(e) => {
+                    warn!("Live Assist: report with {} failed: {}", step.label(), e);
+                    errors.push(format!("{}: {}", step.label(), e));
+                    continue;
+                }
             }
-        };
-        request.first_token_timeout = request.first_token_timeout.max(Duration::from_secs(30));
-        request.total_timeout = REPORT_TIMEOUT;
+        } else {
+            let key = super::commands::api_key_for(step.backend, &model_settings, &state).await;
+            let mut request = match build_request(step, &model_settings, key, &messages) {
+                Ok(request) => request,
+                Err(e) => {
+                    errors.push(format!("{}: {}", step.label(), e));
+                    continue;
+                }
+            };
+            request.first_token_timeout = request.first_token_timeout.max(Duration::from_secs(30));
+            request.total_timeout = REPORT_TIMEOUT;
 
-        info!("Live Assist: writing meeting report for {} with {}", meeting_id, step.label());
-        let outcome = match stream_chat(&HTTP_CLIENT, &request, &cancel, |_| {}).await {
-            Ok(outcome) => outcome,
-            Err(e) => {
-                warn!("Live Assist: report with {} failed: {}", step.label(), e.message);
-                errors.push(format!("{}: {}", step.label(), e.message));
-                continue;
+            info!("Live Assist: writing meeting report for {} with {}", meeting_id, step.label());
+            match stream_chat(&HTTP_CLIENT, &request, &cancel, |_| {}).await {
+                Ok(outcome) => (outcome.text, request.model),
+                Err(e) => {
+                    warn!("Live Assist: report with {} failed: {}", step.label(), e.message);
+                    errors.push(format!("{}: {}", step.label(), e.message));
+                    continue;
+                }
             }
         };
-        let data = match parse_report_json(&outcome.text) {
+        let data = match parse_report_json(&text) {
             Ok(data) => data,
             Err(e) => {
                 warn!("Live Assist: report from {} was not valid JSON: {}", step.label(), e);
@@ -715,7 +730,7 @@ pub async fn live_assist_generate_report<R: Runtime>(
         return Ok(ReportResult {
             markdown,
             folder: dir.display().to_string(),
-            model: Some(request.model),
+            model: Some(model),
             renamed_to,
         });
     }

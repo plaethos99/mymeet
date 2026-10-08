@@ -50,6 +50,7 @@ pub mod groq;
 pub mod live_assist;
 pub mod openrouter;
 pub mod parakeet_engine;
+pub mod paths;
 pub mod state;
 pub mod summary;
 pub mod tray;
@@ -475,6 +476,25 @@ pub fn run() {
         .manage(audio::init_system_audio_state())
         .manage(summary::summary_engine::ModelManagerState(Arc::new(tokio::sync::Mutex::new(None))))
         .setup(|_app| {
+            // The main window is created here (not from tauri.conf.json) so its
+            // WebView storage can live in the portable data folder; otherwise
+            // Tauri creates an AppData folder for it.
+            {
+                let window_config = _app
+                    .config()
+                    .app
+                    .windows
+                    .iter()
+                    .find(|w| w.label == "main")
+                    .cloned()
+                    .expect("main window config");
+                let mut window = tauri::WebviewWindowBuilder::from_config(_app.handle(), &window_config)?;
+                if let Some(dir) = paths::portable_data_dir() {
+                    window = window.data_directory(dir.join("webview"));
+                }
+                window.build()?;
+            }
+
             #[cfg(target_os = "windows")]
             match _app.path().resolve(
                 "onnxruntime.dll",
@@ -839,6 +859,8 @@ pub fn run() {
             live_assist::commands::live_assist_cancel,
             live_assist::commands::live_assist_get_settings,
             live_assist::commands::live_assist_save_settings,
+            paths::get_app_data_dir,
+            paths::get_store_path,
             live_assist::commands::live_assist_get_brief,
             live_assist::commands::live_assist_save_brief,
             live_assist::report::live_assist_get_report,

@@ -23,10 +23,7 @@ pub fn set_bundled_templates_dir(path: PathBuf) {
 /// - Windows: %APPDATA%\MyMeeting\templates\
 /// - Linux: ~/.config/MyMeeting/templates/
 fn get_custom_templates_dir() -> Option<PathBuf> {
-    let mut path = dirs::data_dir()?;
-    path.push("MyMeeting");
-    path.push("templates");
-    Some(path)
+    Some(crate::paths::fallback_data_dir()?.join("templates"))
 }
 
 /// Load a template from the bundled resources directory

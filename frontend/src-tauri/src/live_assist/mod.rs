@@ -7,6 +7,7 @@
 
 pub mod brief;
 pub mod commands;
+pub mod local;
 pub mod mention;
 pub mod prompt;
 pub mod report;

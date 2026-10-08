@@ -14,6 +14,10 @@ pub const DEFAULT_HAIKU_MODEL: &str = "anthropic/claude-haiku-5.5";
 pub const DEFAULT_LUNA_MODEL: &str = "openai/gpt-6-luna";
 pub const DEFAULT_DEEPSEEK_BASE_URL: &str = "https://api.deepseek.com";
 pub const DEFAULT_DEEPSEEK_MODEL: &str = "deepseek-flash";
+/// Built-in model run by llama-helper on this PC (offline failsafe).
+pub const DEFAULT_LOCAL_MODEL: &str = "qwen3.5:4b";
+/// Bumped when new default chain steps should be added to saved settings.
+const CHAIN_VERSION: u32 = 2;
 const MAX_CHAIN_STEPS: usize = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,6 +25,8 @@ const MAX_CHAIN_STEPS: usize = 5;
 pub enum Backend {
     OpenRouter,
     DeepSeek,
+    /// The built-in model on this PC (no internet needed).
+    Local,
 }
 
 impl Backend {
@@ -28,6 +34,7 @@ impl Backend {
         match self {
             Backend::OpenRouter => "OpenRouter",
             Backend::DeepSeek => "DeepSeek",
+            Backend::Local => "this PC",
         }
     }
 }
@@ -64,6 +71,7 @@ pub fn default_chain() -> Vec<ChainStep> {
         ChainStep::new(Backend::OpenRouter, DEFAULT_HAIKU_MODEL),
         ChainStep::new(Backend::OpenRouter, DEFAULT_LUNA_MODEL),
         ChainStep::new(Backend::DeepSeek, DEFAULT_DEEPSEEK_MODEL),
+        ChainStep::new(Backend::Local, DEFAULT_LOCAL_MODEL),
     ]
 }
 
@@ -72,6 +80,10 @@ pub fn default_chain() -> Vec<ChainStep> {
 pub struct LiveAssistSettings {
     /// Models tried in order: first answer wins, later ones are failsafes.
     pub chain: Vec<ChainStep>,
+    /// Which default steps saved settings already know about (see CHAIN_VERSION).
+    /// Missing in older saved settings, which therefore read as 0.
+    #[serde(default)]
+    pub chain_version: u32,
 
     /// OpenRouter provider routing: "latency" (fastest first token),
     /// "throughput" (fastest tokens/sec) or "price".
@@ -91,6 +103,7 @@ impl Default for LiveAssistSettings {
     fn default() -> Self {
         Self {
             chain: default_chain(),
+            chain_version: CHAIN_VERSION,
             openrouter_sort: "latency".to_string(),
             openrouter_api_key: None,
             deepseek_base_url: DEFAULT_DEEPSEEK_BASE_URL.to_string(),
@@ -118,6 +131,11 @@ impl LiveAssistSettings {
         if self.deepseek_base_url.trim().is_empty() {
             self.deepseek_base_url = defaults.deepseek_base_url;
         }
+        // Settings saved before the offline failsafe existed get it appended once.
+        if self.chain_version < 2 && !self.chain.iter().any(|s| s.backend == Backend::Local) {
+            self.chain.push(ChainStep::new(Backend::Local, DEFAULT_LOCAL_MODEL));
+        }
+        self.chain_version = CHAIN_VERSION;
         self.chain.retain(|step| !step.model.trim().is_empty());
         for step in &mut self.chain {
             step.model = step.model.trim().to_string();
@@ -137,7 +155,7 @@ impl LiveAssistSettings {
 }
 
 pub fn load<R: Runtime>(app: &AppHandle<R>) -> LiveAssistSettings {
-    let Ok(store) = app.store(STORE_FILE) else {
+    let Ok(store) = app.store(crate::paths::store_path(STORE_FILE)) else {
         log::warn!("Live Assist: settings store unavailable, using defaults");
         return LiveAssistSettings::default();
     };
@@ -151,7 +169,7 @@ pub fn load<R: Runtime>(app: &AppHandle<R>) -> LiveAssistSettings {
 pub fn save<R: Runtime>(app: &AppHandle<R>, settings: LiveAssistSettings) -> Result<LiveAssistSettings, String> {
     let settings = settings.normalized();
     let store = app
-        .store(STORE_FILE)
+        .store(crate::paths::store_path(STORE_FILE))
         .map_err(|e| format!("Failed to open Live Assist settings: {}", e))?;
     store.set(
         STORE_KEY,
@@ -168,7 +186,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_chain_is_haiku_then_luna_then_deepseek() {
+    fn default_chain_is_haiku_then_luna_then_deepseek_then_local() {
         let chain = LiveAssistSettings::default().chain;
         assert_eq!(
             chain.iter().map(|s| (s.backend, s.model.as_str())).collect::<Vec<_>>(),
@@ -176,8 +194,10 @@ mod tests {
                 (Backend::OpenRouter, "anthropic/claude-haiku-5.5"),
                 (Backend::OpenRouter, "openai/gpt-6-luna"),
                 (Backend::DeepSeek, "deepseek-flash"),
+                (Backend::Local, "qwen3.5:4b"),
             ]
         );
+        assert_eq!(chain[3].label(), "qwen3.5:4b (this PC)");
         assert_eq!(chain[0].label(), "claude-haiku-5.5 (OpenRouter)");
     }
 
@@ -196,6 +216,21 @@ mod tests {
         assert_eq!(settings.reasoning_effort, "none");
         assert_eq!(settings.max_answer_tokens, 100);
         assert_eq!(settings.deepseek_api_key, None);
+    }
+
+    #[test]
+    fn chains_saved_before_the_local_failsafe_get_it_once() {
+        let saved = serde_json::json!({
+            "chain": [{"backend": "openrouter", "model": "openai/gpt-6-luna", "enabled": true}]
+        });
+        let settings: LiveAssistSettings = serde_json::from_value(saved).unwrap();
+        let settings = settings.normalized();
+        assert_eq!(settings.chain.len(), 2);
+        assert_eq!(settings.chain[1].backend, Backend::Local);
+        // Once upgraded, removing it sticks.
+        let mut removed = settings.clone();
+        removed.chain.truncate(1);
+        assert_eq!(removed.normalized().chain.len(), 1);
     }
 
     #[test]

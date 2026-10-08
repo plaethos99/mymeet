@@ -142,10 +142,9 @@ impl ModelManager {
             } else {
                 // Production mode fallback (caller should provide path)
                 log::warn!("ModelManager: No models directory provided, using fallback path");
-                dirs::data_dir()
-                    .or_else(|| dirs::home_dir())
+                crate::paths::fallback_data_dir()
+                    .or_else(|| dirs::home_dir().map(|h| h.join("MyMeeting")))
                     .ok_or_else(|| anyhow!("Could not find system data directory"))?
-                    .join("MyMeeting")
                     .join("models")
                     .join("summary")
             }

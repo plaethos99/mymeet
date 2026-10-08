@@ -10,7 +10,7 @@ import { Label } from './ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import { Switch } from './ui/switch';
 
-type Backend = 'openrouter' | 'deepseek';
+type Backend = 'openrouter' | 'deepseek' | 'local';
 
 /** Mirrors `live_assist::settings::ChainStep` (camelCase). */
 interface ChainStep {
@@ -116,6 +116,7 @@ export function LiveAssistSettings() {
         <h3 className="text-base font-semibold text-gray-900">Answer models</h3>
         <p className="text-xs text-gray-500">
           Tried top to bottom. The next model is used only if the one above fails, is too slow to start, or has no API key.
+          &quot;This PC&quot; runs the built-in Qwen model offline: much slower, but it works without internet.
         </p>
         <div className="space-y-2">
           {settings.chain.map((step, index) => (
@@ -136,12 +137,13 @@ export function LiveAssistSettings() {
                 <SelectContent>
                   <SelectItem value="openrouter">OpenRouter</SelectItem>
                   <SelectItem value="deepseek">DeepSeek API</SelectItem>
+                  <SelectItem value="local">This PC (offline)</SelectItem>
                 </SelectContent>
               </Select>
               <Input
                 value={step.model}
                 onChange={e => updateStep(index, { model: e.target.value })}
-                placeholder={step.backend === 'deepseek' ? 'deepseek-flash' : 'anthropic/claude-haiku-5.5'}
+                placeholder={step.backend === 'deepseek' ? 'deepseek-flash' : step.backend === 'local' ? 'qwen3.5:4b' : 'anthropic/claude-haiku-5.5'}
                 className="min-w-0 flex-1"
               />
               <Switch checked={step.enabled} onCheckedChange={v => updateStep(index, { enabled: v })} />

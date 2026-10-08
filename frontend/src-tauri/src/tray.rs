@@ -1,3 +1,4 @@
+use crate::paths::PortablePaths;
 use tauri::{
     Emitter,
     menu::{MenuBuilder, MenuItemBuilder, PredefinedMenuItem},
@@ -62,7 +63,7 @@ fn toggle_recording_handler<R: Runtime>(app: &AppHandle<R>) {
             log::info!("Tray toggle: Stopping recording...");
 
             // Generate save path (same as RecordingControls.tsx)
-            let data_dir = match app_clone.path().app_data_dir() {
+            let data_dir = match app_clone.path().app_data_dir_portable() {
                 Ok(dir) => dir,
                 Err(e) => {
                     log::error!("Failed to get app data dir: {}", e);
@@ -158,7 +159,7 @@ fn stop_recording_handler<R: Runtime>(app: &AppHandle<R>) {
         log::info!("Tray: Stopping recording...");
 
         // Generate save path (same as RecordingControls.tsx)
-        let data_dir = match app_clone.path().app_data_dir() {
+        let data_dir = match app_clone.path().app_data_dir_portable() {
             Ok(dir) => dir,
             Err(e) => {
                 log::error!("Failed to get app data dir: {}", e);

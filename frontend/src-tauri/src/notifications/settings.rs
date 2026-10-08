@@ -112,10 +112,12 @@ impl<R: Runtime> ConsentManager<R> {
 
     /// Get the path where notification settings are stored
     fn get_settings_path() -> Result<PathBuf> {
-        let mut path = dirs::config_dir()
-            .ok_or_else(|| anyhow!("Could not find config directory"))?;
-
-        path.push("mymeeting");
+        let mut path = match crate::paths::portable_data_dir() {
+            Some(dir) => dir.to_path_buf(),
+            None => dirs::config_dir()
+                .ok_or_else(|| anyhow!("Could not find config directory"))?
+                .join("mymeeting"),
+        };
         path.push("notifications.json");
 
         // Ensure parent directory exists

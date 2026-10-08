@@ -41,6 +41,11 @@ impl Default for RecordingPreferences {
 
 /// Get the default recordings folder based on platform
 pub fn get_default_recordings_folder() -> PathBuf {
+    // Portable mode: recordings live next to the app, never in Music/Documents.
+    if let Some(dir) = crate::paths::portable_recordings_dir() {
+        return dir;
+    }
+
     #[cfg(target_os = "windows")]
     {
         // Windows: %USERPROFILE%\Music\mymeeting-recordings
@@ -97,7 +102,7 @@ pub async fn load_recording_preferences<R: Runtime>(
     app: &AppHandle<R>,
 ) -> Result<RecordingPreferences> {
     // Try to load from Tauri store
-    let store = match app.store("recording_preferences.json") {
+    let store = match app.store(crate::paths::store_path("recording_preferences.json")) {
         Ok(store) => store,
         Err(e) => {
             warn!("Failed to access store: {}, using defaults", e);
@@ -128,6 +133,15 @@ pub async fn load_recording_preferences<R: Runtime>(
         RecordingPreferences::default()
     };
 
+    // Portable mode keeps every recording inside the portable data folder,
+    // even if an older setting points elsewhere.
+    let mut prefs = prefs;
+    if let Some(data_dir) = crate::paths::portable_data_dir() {
+        if !prefs.save_folder.starts_with(data_dir) {
+            prefs.save_folder = get_default_recordings_folder();
+        }
+    }
+
     info!("Loaded recording preferences: save_folder={:?}, auto_save={}, format={}, mic={:?}, system={:?}",
           prefs.save_folder, prefs.auto_save, prefs.file_format,
           prefs.preferred_mic_device, prefs.preferred_system_device);
@@ -145,7 +159,7 @@ pub async fn save_recording_preferences<R: Runtime>(
 
     // Get or create store
     let store = app
-        .store("recording_preferences.json")
+        .store(crate::paths::store_path("recording_preferences.json"))
         .map_err(|e| anyhow::anyhow!("Failed to access store: {}", e))?;
 
     // Serialize preferences to JSON value

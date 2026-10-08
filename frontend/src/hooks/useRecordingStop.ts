@@ -378,8 +378,8 @@ export function useRecordingStop(
             await Analytics.updateMeetingCount();
 
             // Check for activation (first meeting)
-            const { Store } = await import('@tauri-apps/plugin-store');
-            const store = await Store.load('analytics.json');
+            const { loadStore } = await import('@/lib/appStore');
+            const store = await loadStore('analytics.json');
             const totalMeetings = await store.get<number>('total_meetings');
 
             if (totalMeetings === 1) {

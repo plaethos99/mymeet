@@ -2,6 +2,7 @@
 // Exposes model download, status, and management functionality to frontend
 
 use std::sync::Arc;
+use crate::paths::PortablePaths;
 
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 use tokio::sync::Mutex;
@@ -50,7 +51,7 @@ pub struct ModelManagerState(pub Arc<Mutex<Option<Arc<ModelManager>>>>);
 
 /// Initialize the model manager
 pub async fn init_model_manager<R: Runtime>(app: &AppHandle<R>) -> anyhow::Result<()> {
-    let models_dir = app.path().app_data_dir()?.join("models").join("summary");
+    let models_dir = app.path().app_data_dir_portable()?.join("models").join("summary");
 
     let manager = ModelManager::new_with_models_dir(Some(models_dir))?;
     manager.init().await?;
@@ -360,7 +361,7 @@ pub async fn init_model_manager_at_startup<R: Runtime>(
 ) -> Result<(), String> {
     let models_dir = app
         .path()
-        .app_data_dir()
+        .app_data_dir_portable()
         .map_err(|e| format!("Failed to get app data dir: {}", e))?
         .join("models")
         .join("summary");

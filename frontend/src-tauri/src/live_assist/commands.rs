@@ -78,6 +78,7 @@ pub(crate) async fn api_key_for(
 ) -> Option<String> {
     match backend {
         Backend::DeepSeek => settings.deepseek_api_key.clone(),
+        Backend::Local => None,
         Backend::OpenRouter => match settings.openrouter_api_key.clone() {
             Some(key) => Some(key),
             // Reuse the key already saved for OpenRouter summaries.
@@ -221,6 +222,55 @@ async fn ask_inner<R: Runtime>(
     for (attempt, step) in steps.into_iter().enumerate() {
         let backend = step.backend;
         let label = step.label();
+
+        if backend == Backend::Local {
+            if attempt > 0 {
+                emit(app, LiveAssistEvent {
+                    request_id,
+                    kind: "status",
+                    text: Some(format!(
+                        "{} — answering offline with {} (slower)…",
+                        errors.last().map(String::as_str).unwrap_or("Cloud models unavailable"),
+                        label
+                    )),
+                    backend: Some(backend.label()),
+                    model: Some(step.model.clone()),
+                    provider: None,
+                });
+            }
+            info!("Live Assist: asking {} (offline) with {} transcript segments", label, segments.len());
+            let started = std::time::Instant::now();
+            match super::local::generate(app, &step.model, &messages, cancel).await {
+                Ok(answer) => {
+                    info!("Live Assist: {} answered in {:?}", label, started.elapsed());
+                    emit(app, LiveAssistEvent {
+                        request_id,
+                        kind: "delta",
+                        text: Some(answer.clone()),
+                        backend: Some(backend.label()),
+                        model: None,
+                        provider: None,
+                    });
+                    return Ok(AskResult {
+                        answer,
+                        backend: backend.label(),
+                        model: step.model.clone(),
+                        provider: None,
+                        used_fallback: attempt > 0,
+                        transcript_segments: segments.len(),
+                        transcript_caught_up: caught_up,
+                        usage: None,
+                    });
+                }
+                Err(_) if cancel.is_cancelled() => return Err("Cancelled".to_string()),
+                Err(e) => {
+                    warn!("Live Assist: {} failed: {}", label, e);
+                    errors.push(format!("{}: {}", label, e));
+                    continue;
+                }
+            }
+        }
+
         let request = match build_request(step, &settings, api_key_for(backend, &settings, state).await, &messages) {
             Ok(request) => request,
             Err(e) => {

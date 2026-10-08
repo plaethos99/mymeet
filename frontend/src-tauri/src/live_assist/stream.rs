@@ -105,6 +105,9 @@ pub fn build_request(
             });
             (OPENROUTER_CHAT_URL.to_string(), body)
         }
+        Backend::Local => {
+            return Err("The built-in model runs on this PC, not over HTTP".to_string());
+        }
         Backend::DeepSeek => {
             // DeepSeek V4 thinks at high effort by default; map our effort onto
             // its on/off switch and two effort levels.
