@@ -153,6 +153,30 @@ export function MeetingReportView({ meetingId, meetingTitle, fromRecording, extr
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} – Meeting summary</title><style>${REPORT_CSS}</style></head><body>${body}</body></html>`;
   };
 
+  // Keep an HTML copy with the charts drawn, so remote access (phone) shows
+  // the same summary. Waits until every chart has finished rendering.
+  useEffect(() => {
+    if (!report) return;
+    let cancelled = false;
+    let tries = 0;
+    const timer = setInterval(() => {
+      tries += 1;
+      const box = contentRef.current;
+      const pendingCharts = box?.querySelectorAll('.animate-pulse').length ?? 1;
+      if (cancelled || !box || (pendingCharts > 0 && tries < 40)) return;
+      clearInterval(timer);
+      invoke('live_assist_save_report_html', { meetingId, html: standaloneHtml() }).catch(err =>
+        console.warn('Could not keep an HTML copy of the summary:', err),
+      );
+    }, 500);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+    // standaloneHtml reads the rendered page; re-run only when the summary changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [report, meetingId]);
+
   const saveHtml = async () => {
     try {
       const path = await invoke<string>('live_assist_save_report_html', { meetingId, html: standaloneHtml() });

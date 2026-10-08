@@ -27,9 +27,10 @@ static ACTIVE_REQUESTS: LazyLock<Mutex<HashMap<String, CancellationToken>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 static HTTP_CLIENT: LazyLock<Client> = LazyLock::new(Client::new);
 
+/// Progress of one answer, sent to the desktop window or a remote viewer.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct LiveAssistEvent<'a> {
+pub struct LiveAssistEvent<'a> {
     request_id: &'a str,
     /// "status" | "delta" | "reset" | "done" | "error"
     kind: &'static str,
@@ -152,6 +153,22 @@ pub async fn live_assist_ask<R: Runtime>(
     mode: AskMode,
     previous_replies: Option<Vec<PreviousReply>>,
 ) -> Result<AskResult, String> {
+    let previous = previous_replies.unwrap_or_default();
+    let sink: &(dyn Fn(LiveAssistEvent) + Send + Sync) = &|event| emit(&app, event);
+    run_ask(&app, &state, &request_id, &question, mode, &previous, sink).await
+}
+
+/// Answer one request, reporting progress (status, deltas, done/error) to
+/// `sink`. Shared by the desktop window and remote access.
+pub async fn run_ask<R: Runtime>(
+    app: &AppHandle<R>,
+    state: &State<'_, AppState>,
+    request_id: &str,
+    question: &str,
+    mode: AskMode,
+    previous: &[PreviousReply],
+    sink: &(dyn Fn(LiveAssistEvent) + Send + Sync),
+) -> Result<AskResult, String> {
     if mode == AskMode::Answer && question.trim().is_empty() {
         return Err("Type a question first.".to_string());
     }
@@ -160,22 +177,21 @@ pub async fn live_assist_ask<R: Runtime>(
     ACTIVE_REQUESTS
         .lock()
         .map_err(|e| e.to_string())?
-        .insert(request_id.clone(), cancel.clone());
-    let _active = ActiveRequest(request_id.clone());
+        .insert(request_id.to_string(), cancel.clone());
+    let _active = ActiveRequest(request_id.to_string());
 
-    let previous = previous_replies.unwrap_or_default();
-    let result = ask_inner(&app, &state, &request_id, &question, mode, &previous, &cancel).await;
+    let result = ask_inner(app, state, request_id, question, mode, previous, &cancel, sink).await;
     match &result {
-        Ok(done) => emit(&app, LiveAssistEvent {
-            request_id: &request_id,
+        Ok(done) => sink(LiveAssistEvent {
+            request_id,
             kind: "done",
             text: None,
             backend: Some(done.backend),
             model: Some(done.model.clone()),
             provider: done.provider.clone(),
         }),
-        Err(message) => emit(&app, LiveAssistEvent {
-            request_id: &request_id,
+        Err(message) => sink(LiveAssistEvent {
+            request_id,
             kind: "error",
             text: Some(message.clone()),
             backend: None,
@@ -194,6 +210,7 @@ async fn ask_inner<R: Runtime>(
     mode: AskMode,
     previous: &[PreviousReply],
     cancel: &CancellationToken,
+    sink: &(dyn Fn(LiveAssistEvent) + Send + Sync),
 ) -> Result<AskResult, String> {
     let settings = settings::load(app);
 
@@ -225,7 +242,7 @@ async fn ask_inner<R: Runtime>(
 
         if backend == Backend::Local {
             if attempt > 0 {
-                emit(app, LiveAssistEvent {
+                sink(LiveAssistEvent {
                     request_id,
                     kind: "status",
                     text: Some(format!(
@@ -243,7 +260,7 @@ async fn ask_inner<R: Runtime>(
             match super::local::generate(app, &step.model, &messages, cancel).await {
                 Ok(answer) => {
                     info!("Live Assist: {} answered in {:?}", label, started.elapsed());
-                    emit(app, LiveAssistEvent {
+                    sink(LiveAssistEvent {
                         request_id,
                         kind: "delta",
                         text: Some(answer.clone()),
@@ -280,7 +297,7 @@ async fn ask_inner<R: Runtime>(
         };
 
         if attempt > 0 {
-            emit(app, LiveAssistEvent {
+            sink(LiveAssistEvent {
                 request_id,
                 kind: "status",
                 text: Some(format!(
@@ -307,7 +324,7 @@ async fn ask_inner<R: Runtime>(
                 first_token_logged = true;
                 info!("Live Assist: first token from {} after {:?}", label, started.elapsed());
             }
-            emit(app, LiveAssistEvent {
+            sink(LiveAssistEvent {
                 request_id,
                 kind: "delta",
                 text: Some(delta.to_string()),
@@ -344,7 +361,7 @@ async fn ask_inner<R: Runtime>(
                 if e.emitted_any {
                     // Part of an answer is already on screen; the next model's
                     // answer would not continue it, so start over cleanly.
-                    emit(app, LiveAssistEvent {
+                    sink(LiveAssistEvent {
                         request_id,
                         kind: "reset",
                         text: None,

@@ -15,15 +15,22 @@ const EVENT_NAME: &str = "live-assist-mention";
 const ALERT_COOLDOWN: Duration = Duration::from_secs(8);
 
 static LAST_ALERT: Mutex<Option<Instant>> = Mutex::new(None);
+/// Latest alert with a running number, so remote viewers can notice new ones.
+static LATEST: Mutex<Option<(u64, MentionEvent)>> = Mutex::new(None);
+
+/// The most recent name alert and its sequence number (for remote access).
+pub fn latest() -> Option<(u64, MentionEvent)> {
+    LATEST.lock().ok()?.clone()
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct MentionEvent {
+pub struct MentionEvent {
     /// Which of the user's names matched.
-    matched: String,
+    pub matched: String,
     /// The transcript line that mentioned them.
-    text: String,
-    audio_start_time: f64,
+    pub text: String,
+    pub audio_start_time: f64,
 }
 
 fn words(text: &str) -> Vec<String> {
@@ -105,14 +112,16 @@ pub fn start_listener<R: Runtime>(app: &AppHandle<R>) {
             *last = Some(Instant::now());
         }
         log::info!("Live Assist: user's name ('{}') mentioned at {:.1}s", matched, update.audio_start_time);
-        let _ = handle.emit(
-            EVENT_NAME,
-            MentionEvent {
-                matched: matched.to_string(),
-                text: update.text,
-                audio_start_time: update.audio_start_time,
-            },
-        );
+        let mention = MentionEvent {
+            matched: matched.to_string(),
+            text: update.text,
+            audio_start_time: update.audio_start_time,
+        };
+        if let Ok(mut latest) = LATEST.lock() {
+            let next = latest.as_ref().map_or(1, |(id, _)| id + 1);
+            *latest = Some((next, mention.clone()));
+        }
+        let _ = handle.emit(EVENT_NAME, mention);
     });
 }
 

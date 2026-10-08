@@ -101,6 +101,13 @@ nnnoiseless = "0.5"
 # NOTE: whisper-rs is declared in platform-specific sections below (macOS/Windows/Linux)
 # to ensure correct GPU features are enabled per platform
 futures-util = "0.3"
+# Remote access: token-protected local web server shared through cloudflared
+axum = "0.8.9"
+tokio-stream = "0.1"
+base64 = "0.22"
+subtle = "2.6"
+qrcode = { version = "0.14.1", default-features = false, features = ["svg"] }
+pulldown-cmark = { version = "0.13.4", default-features = false, features = ["html"] }
 silero_rs = { git = "https://github.com/emotechlab/silero-rs", rev = "26a6460", package = "silero" }
 
 # Parakeet (ONNX-based fast transcription) dependencies

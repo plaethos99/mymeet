@@ -51,6 +51,7 @@ pub mod live_assist;
 pub mod openrouter;
 pub mod parakeet_engine;
 pub mod paths;
+pub mod remote;
 pub mod state;
 pub mod summary;
 pub mod tray;
@@ -859,6 +860,9 @@ pub fn run() {
             live_assist::commands::live_assist_cancel,
             live_assist::commands::live_assist_get_settings,
             live_assist::commands::live_assist_save_settings,
+            remote::remote_start,
+            remote::remote_stop,
+            remote::remote_status,
             paths::get_app_data_dir,
             paths::get_store_path,
             live_assist::commands::live_assist_get_brief,
@@ -879,6 +883,9 @@ pub fn run() {
                 tauri::RunEvent::Exit => {
                     log::info!("Application exiting, cleaning up resources...");
                     tauri::async_runtime::block_on(async {
+                        // Close the public link and stop cloudflared with the app
+                        remote::shutdown().await;
+
                         // Clean up database connection and checkpoint WAL
                         if let Some(app_state) = _app_handle.try_state::<state::AppState>() {
                             log::info!("Starting database cleanup...");

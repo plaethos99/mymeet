@@ -566,7 +566,7 @@ fn local_start_time(created_at: &str) -> String {
 // Storage
 // ---------------------------------------------------------------------------
 
-fn report_dir<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) -> Result<PathBuf, String> {
+pub(crate) fn report_dir<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) -> Result<PathBuf, String> {
     let safe: String = meeting_id
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
