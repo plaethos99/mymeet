@@ -4,7 +4,7 @@
 // (OpenRouter and DeepSeek), parsed from server-sent events.
 
 use super::prompt::ChatMessage;
-use super::settings::{Backend, LiveAssistSettings, OPENROUTER_CHAT_URL};
+use super::settings::{Backend, ChainStep, LiveAssistSettings, OPENROUTER_CHAT_URL};
 use futures_util::StreamExt;
 use reqwest::Client;
 use serde_json::{json, Value};
@@ -12,13 +12,14 @@ use std::time::Duration;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-/// A reasoning model can think for a while before the first visible token.
-const FIRST_TOKEN_TIMEOUT: Duration = Duration::from_secs(25);
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(120);
 
 pub struct BackendRequest {
     pub backend: Backend,
     pub model: String,
+    /// Give up on this step (and move to the next model in the chain) if no
+    /// answer text has arrived by then.
+    pub first_token_timeout: Duration,
     url: String,
     api_key: String,
     body: Value,
@@ -36,21 +37,62 @@ fn reasoning_allowance(effort: &str) -> u32 {
     }
 }
 
+/// With reasoning off, a healthy model starts answering within a couple of
+/// seconds, so a stalled step hands over to the next model quickly.
+fn first_token_timeout(effort: &str) -> Duration {
+    match effort {
+        "none" | "minimal" => Duration::from_secs(6),
+        "low" => Duration::from_secs(12),
+        _ => Duration::from_secs(25),
+    }
+}
+
+/// Anthropic models only cache with explicit breakpoints: mark the end of the
+/// transcript so repeated questions in a meeting reuse it.
+fn with_cache_breakpoints(messages: &[ChatMessage]) -> Value {
+    Value::Array(
+        messages
+            .iter()
+            .map(|m| match m.cache_until {
+                Some(split) if split > 0 && split <= m.content.len() => {
+                    let (stable, rest) = m.content.split_at(split);
+                    let mut parts = vec![json!({
+                        "type": "text",
+                        "text": stable,
+                        "cache_control": { "type": "ephemeral" },
+                    })];
+                    if !rest.is_empty() {
+                        parts.push(json!({ "type": "text", "text": rest }));
+                    }
+                    json!({ "role": m.role, "content": parts })
+                }
+                _ => json!({ "role": m.role, "content": m.content }),
+            })
+            .collect(),
+    )
+}
+
 pub fn build_request(
-    backend: Backend,
+    step: &ChainStep,
     settings: &LiveAssistSettings,
     api_key: Option<String>,
     messages: &[ChatMessage],
 ) -> Result<BackendRequest, String> {
+    let backend = step.backend;
     let api_key = api_key
         .filter(|k| !k.trim().is_empty())
         .ok_or_else(|| format!("{} API key is not set", backend.label()))?;
     let effort = settings.reasoning_effort.as_str();
     let max_tokens = settings.max_answer_tokens + reasoning_allowance(effort);
+    let model = step.model.trim().to_string();
 
-    let (url, model, body) = match backend {
+    let (url, body) = match backend {
         Backend::OpenRouter => {
-            let model = settings.openrouter_model.trim().to_string();
+            let messages = if model.starts_with("anthropic/") {
+                with_cache_breakpoints(messages)
+            } else {
+                json!(messages)
+            };
             let body = json!({
                 "model": model,
                 "messages": messages,
@@ -59,10 +101,9 @@ pub fn build_request(
                 "reasoning": { "effort": effort, "exclude": true },
                 "provider": { "sort": settings.openrouter_sort, "allow_fallbacks": true },
             });
-            (OPENROUTER_CHAT_URL.to_string(), model, body)
+            (OPENROUTER_CHAT_URL.to_string(), body)
         }
         Backend::DeepSeek => {
-            let model = settings.deepseek_model.trim().to_string();
             // DeepSeek V4 thinks at high effort by default; map our effort onto
             // its on/off switch and two effort levels.
             let mut body = json!({
@@ -90,13 +131,14 @@ pub fn build_request(
                 "{}/chat/completions",
                 settings.deepseek_base_url.trim().trim_end_matches('/')
             );
-            (url, model, body)
+            (url, body)
         }
     };
 
     Ok(BackendRequest {
         backend,
         model,
+        first_token_timeout: first_token_timeout(effort),
         url,
         api_key: api_key.trim().to_string(),
         body,
@@ -195,9 +237,9 @@ pub async fn stream_chat(
         .send();
     let response = tokio::select! {
         _ = cancel.cancelled() => return Err(cancelled()),
-        _ = tokio::time::sleep(FIRST_TOKEN_TIMEOUT) => {
+        _ = tokio::time::sleep(request.first_token_timeout) => {
             return Err(StreamError::before_output(format!(
-                "{} did not respond within {}s", request.backend.label(), FIRST_TOKEN_TIMEOUT.as_secs()
+                "{} did not respond within {}s", request.model, request.first_token_timeout.as_secs()
             )));
         }
         result = send => result.map_err(|e| StreamError::before_output(format!(
@@ -226,7 +268,7 @@ pub async fn stream_chat(
 
     loop {
         let deadline = if outcome.text.is_empty() {
-            started + FIRST_TOKEN_TIMEOUT
+            started + request.first_token_timeout
         } else {
             started + TOTAL_TIMEOUT
         };
@@ -294,41 +336,67 @@ mod tests {
         LiveAssistSettings::default()
     }
 
+    fn step(i: usize) -> ChainStep {
+        settings().chain[i].clone()
+    }
+
     fn messages() -> Vec<ChatMessage> {
-        vec![ChatMessage { role: "user", content: "hi".into() }]
+        vec![
+            ChatMessage { role: "system", content: "sys".into(), cache_until: None },
+            ChatMessage { role: "user", content: "TRANSCRIPT|question".into(), cache_until: Some(11) },
+        ]
     }
 
     #[test]
-    fn openrouter_body_routes_to_fast_provider_and_hides_reasoning() {
-        let req = build_request(Backend::OpenRouter, &settings(), Some("k".into()), &messages()).unwrap();
+    fn haiku_on_openrouter_gets_a_cache_breakpoint_after_the_transcript() {
+        let req = build_request(&step(0), &settings(), Some("k".into()), &messages()).unwrap();
         assert_eq!(req.url, OPENROUTER_CHAT_URL);
+        assert_eq!(req.body["model"], "anthropic/claude-haiku-5.5");
+        assert_eq!(req.body["messages"][0], json!({ "role": "system", "content": "sys" }));
+        assert_eq!(
+            req.body["messages"][1]["content"],
+            json!([
+                { "type": "text", "text": "TRANSCRIPT|", "cache_control": { "type": "ephemeral" } },
+                { "type": "text", "text": "question" },
+            ])
+        );
+    }
+
+    #[test]
+    fn luna_on_openrouter_routes_to_fast_provider_with_reasoning_off() {
+        let req = build_request(&step(1), &settings(), Some("k".into()), &messages()).unwrap();
         assert_eq!(req.body["model"], "openai/gpt-6-luna");
+        // OpenAI caches automatically: plain string content, no breakpoints.
+        assert_eq!(req.body["messages"][1]["content"], "TRANSCRIPT|question");
         assert_eq!(req.body["provider"]["sort"], "latency");
-        assert_eq!(req.body["reasoning"], json!({ "effort": "low", "exclude": true }));
-        assert_eq!(req.body["max_tokens"], 600 + 2048);
+        assert_eq!(req.body["reasoning"], json!({ "effort": "none", "exclude": true }));
+        assert_eq!(req.body["max_tokens"], 600);
         assert_eq!(req.body["stream"], true);
+        assert_eq!(req.first_token_timeout, Duration::from_secs(6));
     }
 
     #[test]
     fn deepseek_body_maps_effort_to_thinking_switch() {
         let mut s = settings();
-        let req = build_request(Backend::DeepSeek, &s, Some("k".into()), &messages()).unwrap();
+        let req = build_request(&step(2), &s, Some("k".into()), &messages()).unwrap();
         assert_eq!(req.url, "https://api.deepseek.com/chat/completions");
         assert_eq!(req.body["model"], "deepseek-flash");
-        assert_eq!(req.body["thinking"]["type"], "enabled");
-        assert_eq!(req.body["reasoning_effort"], "low");
-
-        s.reasoning_effort = "none".into();
-        s.deepseek_base_url = "https://api.deepseek.com/".into();
-        let req = build_request(Backend::DeepSeek, &s, Some("k".into()), &messages()).unwrap();
-        assert_eq!(req.url, "https://api.deepseek.com/chat/completions");
         assert_eq!(req.body["thinking"]["type"], "disabled");
         assert!(req.body.get("reasoning_effort").is_none());
+
+        s.reasoning_effort = "low".into();
+        s.deepseek_base_url = "https://api.deepseek.com/".into();
+        let req = build_request(&step(2), &s, Some("k".into()), &messages()).unwrap();
+        assert_eq!(req.url, "https://api.deepseek.com/chat/completions");
+        assert_eq!(req.body["thinking"]["type"], "enabled");
+        assert_eq!(req.body["reasoning_effort"], "low");
+        assert_eq!(req.body["max_tokens"], 600 + 2048);
+        assert_eq!(req.first_token_timeout, Duration::from_secs(12));
     }
 
     #[test]
     fn missing_key_is_reported_per_backend() {
-        let err = build_request(Backend::DeepSeek, &settings(), Some(" ".into()), &messages()).err().unwrap();
+        let err = build_request(&step(2), &settings(), Some(" ".into()), &messages()).err().unwrap();
         assert_eq!(err, "DeepSeek API key is not set");
     }
 
@@ -382,7 +450,7 @@ mod tests {
     fn deepseek_at(base: String) -> BackendRequest {
         let mut s = settings();
         s.deepseek_base_url = base;
-        build_request(Backend::DeepSeek, &s, Some("k".into()), &messages()).unwrap()
+        build_request(&step(2), &s, Some("k".into()), &messages()).unwrap()
     }
 
     #[tokio::test]

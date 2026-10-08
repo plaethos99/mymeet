@@ -23,6 +23,10 @@ pub enum AskMode {
 pub struct ChatMessage {
     pub role: &'static str,
     pub content: String,
+    /// Byte offset where the stable, cacheable part of `content` ends. Only
+    /// backends that need explicit cache breakpoints (Anthropic) use it.
+    #[serde(skip)]
+    pub cache_until: Option<usize>,
 }
 
 pub struct TranscriptLine<'a> {
@@ -101,6 +105,7 @@ pub fn build_messages(
     user.push_str("<transcript>\n");
     user.push_str(&transcript);
     user.push_str("\n</transcript>\n\n");
+    let cache_until = Some(user.len());
 
     let question = question.trim();
     match mode {
@@ -128,10 +133,12 @@ pub fn build_messages(
         ChatMessage {
             role: "system",
             content: system_prompt(about_me),
+            cache_until: None,
         },
         ChatMessage {
             role: "user",
             content: user,
+            cache_until,
         },
     ]
 }
@@ -158,6 +165,10 @@ mod tests {
         assert!(a[1].content.contains("[00:05] Budget is 40k for Q3."));
         assert!(a[1].content.contains("[1:02:05] Can you own the rollout?"));
         assert!(a[1].content.ends_with("What's the budget?"));
+        // The cacheable prefix ends right after the transcript, before the question.
+        let split = a[1].cache_until.unwrap();
+        assert!(a[1].content[..split].ends_with("</transcript>\n\n"));
+        assert_eq!(a[1].content[..split], r[1].content[..split]);
     }
 
     #[test]

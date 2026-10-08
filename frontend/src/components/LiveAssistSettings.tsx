@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { Eye, EyeOff } from 'lucide-react';
+import { ArrowDown, ArrowUp, Eye, EyeOff } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
@@ -11,20 +11,28 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Switch } from './ui/switch';
 import { Textarea } from './ui/textarea';
 
+type Backend = 'openrouter' | 'deepseek';
+
+/** Mirrors `live_assist::settings::ChainStep` (camelCase). */
+interface ChainStep {
+  backend: Backend;
+  model: string;
+  enabled: boolean;
+}
+
 /** Mirrors `live_assist::settings::LiveAssistSettings` (camelCase). */
 interface LiveAssistSettingsData {
-  primary: 'openrouter' | 'deepseek';
-  fallbackEnabled: boolean;
-  openrouterModel: string;
+  chain: ChainStep[];
   openrouterSort: 'latency' | 'throughput' | 'price';
   openrouterApiKey: string | null;
   deepseekBaseUrl: string;
-  deepseekModel: string;
   deepseekApiKey: string | null;
   reasoningEffort: 'none' | 'minimal' | 'low' | 'medium' | 'high';
   maxAnswerTokens: number;
   aboutMe: string;
 }
+
+const STEP_ROLES = ['First choice', 'Second choice', 'Failsafe', 'Failsafe', 'Failsafe'];
 
 function SecretInput({ value, onChange, placeholder }: {
   value: string | null;
@@ -73,6 +81,17 @@ export function LiveAssistSettings() {
   const set = <K extends keyof LiveAssistSettingsData>(key: K, value: LiveAssistSettingsData[K]) =>
     setSettings(prev => (prev ? { ...prev, [key]: value } : prev));
 
+  const updateStep = (index: number, change: Partial<ChainStep>) =>
+    set('chain', settings.chain.map((step, i) => (i === index ? { ...step, ...change } : step)));
+
+  const moveStep = (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (target < 0 || target >= settings.chain.length) return;
+    const chain = [...settings.chain];
+    [chain[index], chain[target]] = [chain[target], chain[index]];
+    set('chain', chain);
+  };
+
   const save = async () => {
     setSaving(true);
     try {
@@ -86,50 +105,81 @@ export function LiveAssistSettings() {
     }
   };
 
-  const fallbackName = settings.primary === 'openrouter' ? 'DeepSeek' : 'OpenRouter';
-
   return (
     <div className="max-w-2xl space-y-8 pb-10">
       <p className="text-sm text-gray-600">
         Live Assist answers questions during a recording using the full transcript so far. Use the panel on the
         recording screen, or press Alt+R to get a suggested reply to the latest question aimed at you.
-        The transcript is sent to the model provider you choose here.
+        The transcript is sent to the model providers you choose here.
       </p>
 
       <section className="space-y-3">
-        <h3 className="text-base font-semibold text-gray-900">Routing</h3>
-        <div className="space-y-1">
-          <Label>Primary backend</Label>
-          <Select value={settings.primary} onValueChange={v => set('primary', v as LiveAssistSettingsData['primary'])}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="openrouter">OpenRouter (GPT-6 Luna)</SelectItem>
-              <SelectItem value="deepseek">DeepSeek API (direct)</SelectItem>
-            </SelectContent>
-          </Select>
+        <h3 className="text-base font-semibold text-gray-900">Answer models</h3>
+        <p className="text-xs text-gray-500">
+          Tried top to bottom. The next model is used only if the one above fails, is too slow to start, or has no API key.
+        </p>
+        <div className="space-y-2">
+          {settings.chain.map((step, index) => (
+            <div key={index} className="flex items-center gap-2 rounded-md border border-gray-200 px-3 py-2">
+              <div className="flex flex-col">
+                <Button type="button" variant="ghost" size="icon" className="h-5 w-5" disabled={index === 0}
+                  onClick={() => moveStep(index, -1)} title="Move up">
+                  <ArrowUp className="h-3 w-3" />
+                </Button>
+                <Button type="button" variant="ghost" size="icon" className="h-5 w-5"
+                  disabled={index === settings.chain.length - 1} onClick={() => moveStep(index, 1)} title="Move down">
+                  <ArrowDown className="h-3 w-3" />
+                </Button>
+              </div>
+              <span className="w-24 shrink-0 text-xs font-medium text-gray-500">{STEP_ROLES[index]}</span>
+              <Select value={step.backend} onValueChange={v => updateStep(index, { backend: v as Backend })}>
+                <SelectTrigger className="w-36 shrink-0"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="openrouter">OpenRouter</SelectItem>
+                  <SelectItem value="deepseek">DeepSeek API</SelectItem>
+                </SelectContent>
+              </Select>
+              <Input
+                value={step.model}
+                onChange={e => updateStep(index, { model: e.target.value })}
+                placeholder={step.backend === 'deepseek' ? 'deepseek-flash' : 'anthropic/claude-haiku-5.5'}
+                className="min-w-0 flex-1"
+              />
+              <Switch checked={step.enabled} onCheckedChange={v => updateStep(index, { enabled: v })} />
+            </div>
+          ))}
         </div>
-        <div className="flex items-center justify-between rounded-md border border-gray-200 px-3 py-2">
-          <div>
-            <p className="text-sm font-medium text-gray-900">Fall back to {fallbackName}</p>
-            <p className="text-xs text-gray-500">Used if the primary backend errors, times out or has no key.</p>
-          </div>
-          <Switch checked={settings.fallbackEnabled} onCheckedChange={v => set('fallbackEnabled', v)} />
-        </div>
+      </section>
+
+      <section className="space-y-3">
+        <h3 className="text-base font-semibold text-gray-900">Speed</h3>
         <div className="space-y-1">
           <Label>Reasoning effort</Label>
           <Select value={settings.reasoningEffort} onValueChange={v => set('reasoningEffort', v as LiveAssistSettingsData['reasoningEffort'])}>
             <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="none">None (fastest)</SelectItem>
+              <SelectItem value="none">None (fastest, recommended for meetings)</SelectItem>
               <SelectItem value="minimal">Minimal</SelectItem>
-              <SelectItem value="low">Low (recommended)</SelectItem>
+              <SelectItem value="low">Low</SelectItem>
               <SelectItem value="medium">Medium</SelectItem>
               <SelectItem value="high">High (slowest)</SelectItem>
             </SelectContent>
           </Select>
           <p className="text-xs text-gray-500">
-            Lower effort answers sooner. On DeepSeek, None/Minimal turn thinking off.
+            Thinking makes answers slower and costs more. With None, a model that hasn&apos;t started answering
+            within 6 seconds hands over to the next one.
           </p>
+        </div>
+        <div className="space-y-1">
+          <Label>OpenRouter provider routing</Label>
+          <Select value={settings.openrouterSort} onValueChange={v => set('openrouterSort', v as LiveAssistSettingsData['openrouterSort'])}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="latency">Fastest first word (latency)</SelectItem>
+              <SelectItem value="throughput">Fastest output speed (throughput)</SelectItem>
+              <SelectItem value="price">Cheapest (price)</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
         <div className="space-y-1">
           <Label>Max answer length (tokens)</Label>
@@ -144,47 +194,22 @@ export function LiveAssistSettings() {
       </section>
 
       <section className="space-y-3">
-        <h3 className="text-base font-semibold text-gray-900">OpenRouter</h3>
+        <h3 className="text-base font-semibold text-gray-900">API keys</h3>
         <div className="space-y-1">
-          <Label>Model</Label>
-          <Input value={settings.openrouterModel} onChange={e => set('openrouterModel', e.target.value)} placeholder="openai/gpt-6-luna" />
-        </div>
-        <div className="space-y-1">
-          <Label>Provider routing</Label>
-          <Select value={settings.openrouterSort} onValueChange={v => set('openrouterSort', v as LiveAssistSettingsData['openrouterSort'])}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="latency">Fastest first word (latency)</SelectItem>
-              <SelectItem value="throughput">Fastest output speed (throughput)</SelectItem>
-              <SelectItem value="price">Cheapest (price)</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1">
-          <Label>API key</Label>
+          <Label>OpenRouter (used for Claude Haiku and GPT-6 Luna)</Label>
           <SecretInput
             value={settings.openrouterApiKey}
             onChange={v => set('openrouterApiKey', v)}
             placeholder="Leave empty to use the OpenRouter key from Summary settings"
           />
         </div>
-      </section>
-
-      <section className="space-y-3">
-        <h3 className="text-base font-semibold text-gray-900">DeepSeek (direct API)</h3>
-        <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1">
-            <Label>Model</Label>
-            <Input value={settings.deepseekModel} onChange={e => set('deepseekModel', e.target.value)} placeholder="deepseek-flash" />
-          </div>
-          <div className="space-y-1">
-            <Label>Base URL</Label>
-            <Input value={settings.deepseekBaseUrl} onChange={e => set('deepseekBaseUrl', e.target.value)} placeholder="https://api.deepseek.com" />
-          </div>
+        <div className="space-y-1">
+          <Label>DeepSeek</Label>
+          <SecretInput value={settings.deepseekApiKey} onChange={v => set('deepseekApiKey', v)} placeholder="sk-…" />
         </div>
         <div className="space-y-1">
-          <Label>API key</Label>
-          <SecretInput value={settings.deepseekApiKey} onChange={v => set('deepseekApiKey', v)} placeholder="sk-…" />
+          <Label>DeepSeek base URL</Label>
+          <Input value={settings.deepseekBaseUrl} onChange={e => set('deepseekBaseUrl', e.target.value)} placeholder="https://api.deepseek.com" />
         </div>
       </section>
 

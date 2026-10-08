@@ -12,8 +12,8 @@ import { Textarea } from '@/components/ui/textarea';
  * LiveAssistPanel
  *
  * Mid-meeting Q&A. Sends the whole transcript so far plus the question to the
- * Live Assist backend (GPT-6 Luna on OpenRouter, DeepSeek fallback) and
- * streams the answer in via `live-assist-event`.
+ * Live Assist model chain (Claude Haiku 5.5 → GPT-6 Luna → DeepSeek by
+ * default) and streams the answer in via `live-assist-event`.
  */
 
 type AskMode = 'answer' | 'reply';

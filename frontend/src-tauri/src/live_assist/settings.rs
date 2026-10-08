@@ -10,9 +10,11 @@ const STORE_FILE: &str = "live_assist.json";
 const STORE_KEY: &str = "settings";
 
 pub const OPENROUTER_CHAT_URL: &str = "https://openrouter.ai/api/v1/chat/completions";
-pub const DEFAULT_OPENROUTER_MODEL: &str = "openai/gpt-6-luna";
+pub const DEFAULT_HAIKU_MODEL: &str = "anthropic/claude-haiku-5.5";
+pub const DEFAULT_LUNA_MODEL: &str = "openai/gpt-6-luna";
 pub const DEFAULT_DEEPSEEK_BASE_URL: &str = "https://api.deepseek.com";
 pub const DEFAULT_DEEPSEEK_MODEL: &str = "deepseek-flash";
+const MAX_CHAIN_STEPS: usize = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -28,23 +30,49 @@ impl Backend {
             Backend::DeepSeek => "DeepSeek",
         }
     }
+}
 
-    pub fn other(self) -> Backend {
-        match self {
-            Backend::OpenRouter => Backend::DeepSeek,
-            Backend::DeepSeek => Backend::OpenRouter,
-        }
+/// One model in the answer chain. Steps are tried in order; the next one
+/// runs only if the previous fails, times out or has no API key.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChainStep {
+    pub backend: Backend,
+    pub model: String,
+    #[serde(default = "enabled_by_default")]
+    pub enabled: bool,
+}
+
+fn enabled_by_default() -> bool {
+    true
+}
+
+impl ChainStep {
+    fn new(backend: Backend, model: &str) -> Self {
+        Self { backend, model: model.to_string(), enabled: true }
     }
+
+    /// Display name for status messages, e.g. "claude-haiku-5.5 (OpenRouter)".
+    pub fn label(&self) -> String {
+        let short = self.model.rsplit('/').next().unwrap_or(&self.model);
+        format!("{} ({})", short, self.backend.label())
+    }
+}
+
+pub fn default_chain() -> Vec<ChainStep> {
+    vec![
+        ChainStep::new(Backend::OpenRouter, DEFAULT_HAIKU_MODEL),
+        ChainStep::new(Backend::OpenRouter, DEFAULT_LUNA_MODEL),
+        ChainStep::new(Backend::DeepSeek, DEFAULT_DEEPSEEK_MODEL),
+    ]
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct LiveAssistSettings {
-    /// Backend tried first; the other one is the fallback.
-    pub primary: Backend,
-    pub fallback_enabled: bool,
+    /// Models tried in order: first answer wins, later ones are failsafes.
+    pub chain: Vec<ChainStep>,
 
-    pub openrouter_model: String,
     /// OpenRouter provider routing: "latency" (fastest first token),
     /// "throughput" (fastest tokens/sec) or "price".
     pub openrouter_sort: String,
@@ -52,7 +80,6 @@ pub struct LiveAssistSettings {
     pub openrouter_api_key: Option<String>,
 
     pub deepseek_base_url: String,
-    pub deepseek_model: String,
     pub deepseek_api_key: Option<String>,
 
     /// "none" | "minimal" | "low" | "medium" | "high"
@@ -65,15 +92,13 @@ pub struct LiveAssistSettings {
 impl Default for LiveAssistSettings {
     fn default() -> Self {
         Self {
-            primary: Backend::OpenRouter,
-            fallback_enabled: true,
-            openrouter_model: DEFAULT_OPENROUTER_MODEL.to_string(),
+            chain: default_chain(),
             openrouter_sort: "latency".to_string(),
             openrouter_api_key: None,
             deepseek_base_url: DEFAULT_DEEPSEEK_BASE_URL.to_string(),
-            deepseek_model: DEFAULT_DEEPSEEK_MODEL.to_string(),
             deepseek_api_key: None,
-            reasoning_effort: "low".to_string(),
+            // Answers are read mid-meeting: speed over deliberation.
+            reasoning_effort: "none".to_string(),
             max_answer_tokens: 600,
             about_me: String::new(),
         }
@@ -93,14 +118,16 @@ impl LiveAssistSettings {
         ) {
             self.reasoning_effort = defaults.reasoning_effort;
         }
-        if self.openrouter_model.trim().is_empty() {
-            self.openrouter_model = defaults.openrouter_model;
-        }
-        if self.deepseek_model.trim().is_empty() {
-            self.deepseek_model = defaults.deepseek_model;
-        }
         if self.deepseek_base_url.trim().is_empty() {
             self.deepseek_base_url = defaults.deepseek_base_url;
+        }
+        self.chain.retain(|step| !step.model.trim().is_empty());
+        for step in &mut self.chain {
+            step.model = step.model.trim().to_string();
+        }
+        self.chain.truncate(MAX_CHAIN_STEPS);
+        if self.chain.is_empty() {
+            self.chain = default_chain();
         }
         self.max_answer_tokens = self.max_answer_tokens.clamp(100, 4000);
         for key in [&mut self.openrouter_api_key, &mut self.deepseek_api_key] {
@@ -144,9 +171,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn default_chain_is_haiku_then_luna_then_deepseek() {
+        let chain = LiveAssistSettings::default().chain;
+        assert_eq!(
+            chain.iter().map(|s| (s.backend, s.model.as_str())).collect::<Vec<_>>(),
+            vec![
+                (Backend::OpenRouter, "anthropic/claude-haiku-5.5"),
+                (Backend::OpenRouter, "openai/gpt-6-luna"),
+                (Backend::DeepSeek, "deepseek-flash"),
+            ]
+        );
+        assert_eq!(chain[0].label(), "claude-haiku-5.5 (OpenRouter)");
+    }
+
+    #[test]
     fn missing_fields_take_defaults_and_bad_values_are_clamped() {
         let parsed: LiveAssistSettings = serde_json::from_value(serde_json::json!({
-            "primary": "deepseek",
             "openrouterSort": "fastest",
             "reasoningEffort": "extreme",
             "maxAnswerTokens": 5,
@@ -154,12 +194,42 @@ mod tests {
         }))
         .unwrap();
         let settings = parsed.normalized();
-        assert_eq!(settings.primary, Backend::DeepSeek);
-        assert_eq!(settings.openrouter_model, DEFAULT_OPENROUTER_MODEL);
+        assert_eq!(settings.chain, default_chain());
         assert_eq!(settings.openrouter_sort, "latency");
-        assert_eq!(settings.reasoning_effort, "low");
+        assert_eq!(settings.reasoning_effort, "none");
         assert_eq!(settings.max_answer_tokens, 100);
         assert_eq!(settings.deepseek_api_key, None);
-        assert!(settings.fallback_enabled);
+    }
+
+    #[test]
+    fn settings_saved_by_the_old_two_backend_layout_keep_their_keys() {
+        // Earlier versions stored primary/fallbackEnabled/openrouterModel.
+        let parsed: LiveAssistSettings = serde_json::from_value(serde_json::json!({
+            "primary": "deepseek",
+            "fallbackEnabled": true,
+            "openrouterModel": "openai/gpt-6-luna",
+            "openrouterApiKey": "or-key",
+            "deepseekApiKey": "ds-key"
+        }))
+        .unwrap();
+        let settings = parsed.normalized();
+        assert_eq!(settings.chain, default_chain());
+        assert_eq!(settings.openrouter_api_key.as_deref(), Some("or-key"));
+        assert_eq!(settings.deepseek_api_key.as_deref(), Some("ds-key"));
+    }
+
+    #[test]
+    fn empty_models_are_dropped_and_an_empty_chain_resets() {
+        let mut settings = LiveAssistSettings::default();
+        settings.chain = vec![ChainStep::new(Backend::DeepSeek, "  ")];
+        assert_eq!(settings.normalized().chain, default_chain());
+
+        let mut settings = LiveAssistSettings::default();
+        settings.chain = vec![
+            ChainStep::new(Backend::OpenRouter, " openai/gpt-6-luna "),
+            ChainStep::new(Backend::OpenRouter, ""),
+        ];
+        let chain = settings.normalized().chain;
+        assert_eq!(chain, vec![ChainStep::new(Backend::OpenRouter, "openai/gpt-6-luna")]);
     }
 }

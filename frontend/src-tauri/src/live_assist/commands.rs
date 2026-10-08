@@ -97,13 +97,16 @@ pub async fn live_assist_save_settings<R: Runtime>(
     app: AppHandle<R>,
     settings: LiveAssistSettings,
 ) -> Result<LiveAssistSettings, String> {
+    let chain: Vec<String> = settings
+        .chain
+        .iter()
+        .filter(|step| step.enabled)
+        .map(|step| step.label())
+        .collect();
     info!(
-        "Live Assist settings saved: primary={:?}, fallback={}, openrouter_model={}, sort={}, deepseek_model={}, effort={}",
-        settings.primary,
-        settings.fallback_enabled,
-        settings.openrouter_model,
+        "Live Assist settings saved: chain=[{}], sort={}, effort={}",
+        chain.join(" → "),
         settings.openrouter_sort,
-        settings.deepseek_model,
         settings.reasoning_effort
     );
     settings::save(&app, settings)
@@ -190,17 +193,15 @@ async fn ask_inner<R: Runtime>(
         .collect();
     let messages = build_messages(&settings.about_me, meeting_name.as_deref(), &lines, mode, question);
 
-    let mut backends = vec![settings.primary];
-    if settings.fallback_enabled {
-        backends.push(settings.primary.other());
-    }
-
+    let steps: Vec<_> = settings.chain.iter().filter(|step| step.enabled).collect();
     let mut errors: Vec<String> = Vec::new();
-    for (attempt, backend) in backends.into_iter().enumerate() {
-        let request = match build_request(backend, &settings, api_key_for(backend, &settings, state).await, &messages) {
+    for (attempt, step) in steps.into_iter().enumerate() {
+        let backend = step.backend;
+        let label = step.label();
+        let request = match build_request(step, &settings, api_key_for(backend, &settings, state).await, &messages) {
             Ok(request) => request,
             Err(e) => {
-                errors.push(e);
+                errors.push(format!("{}: {}", label, e));
                 continue;
             }
         };
@@ -209,16 +210,19 @@ async fn ask_inner<R: Runtime>(
             emit(app, LiveAssistEvent {
                 request_id,
                 kind: "status",
-                text: Some(format!("{} — trying {}…", errors.join("; "), backend.label())),
+                text: Some(format!(
+                    "{} — trying {}…",
+                    errors.last().map(String::as_str).unwrap_or("Previous model unavailable"),
+                    label
+                )),
                 backend: Some(backend.label()),
                 model: Some(request.model.clone()),
                 provider: None,
             });
         }
         info!(
-            "Live Assist: asking {} ({}) with {} transcript segments, mode={:?}",
-            backend.label(),
-            request.model,
+            "Live Assist: asking {} with {} transcript segments, mode={:?}",
+            label,
             segments.len(),
             mode
         );
@@ -228,7 +232,7 @@ async fn ask_inner<R: Runtime>(
         let outcome = stream_chat(&HTTP_CLIENT, &request, cancel, |delta| {
             if !first_token_logged {
                 first_token_logged = true;
-                info!("Live Assist: first token from {} after {:?}", backend.label(), started.elapsed());
+                info!("Live Assist: first token from {} after {:?}", label, started.elapsed());
             }
             emit(app, LiveAssistEvent {
                 request_id,
@@ -245,7 +249,7 @@ async fn ask_inner<R: Runtime>(
             Ok(outcome) => {
                 info!(
                     "Live Assist: {} answered in {:?} (provider: {:?}, finish: {:?})",
-                    backend.label(),
+                    label,
                     started.elapsed(),
                     outcome.provider,
                     outcome.finish_reason
@@ -263,9 +267,9 @@ async fn ask_inner<R: Runtime>(
             }
             Err(e) if e.cancelled => return Err("Cancelled".to_string()),
             Err(e) => {
-                warn!("Live Assist: {} failed: {}", backend.label(), e.message);
+                warn!("Live Assist: {} failed: {}", label, e.message);
                 if e.emitted_any {
-                    // Part of an answer is already on screen; a second model's
+                    // Part of an answer is already on screen; the next model's
                     // answer would not continue it, so start over cleanly.
                     emit(app, LiveAssistEvent {
                         request_id,
@@ -276,13 +280,13 @@ async fn ask_inner<R: Runtime>(
                         provider: None,
                     });
                 }
-                errors.push(e.message);
+                errors.push(format!("{}: {}", label, e.message));
             }
         }
     }
 
     Err(if errors.is_empty() {
-        "No Live Assist backend is configured.".to_string()
+        "No model is enabled in the Live Assist chain.".to_string()
     } else {
         errors.join("; ")
     })
