@@ -508,6 +508,10 @@ pub fn run() {
             log::info!("Application setup complete");
 
             // Initialize system tray
+            // Live Assist: remember the meeting brief and watch for the user's name
+            live_assist::brief::load_into_memory(_app.handle());
+            live_assist::mention::start_listener(_app.handle());
+
             if let Err(e) = tray::create_tray(_app.handle()) {
                 log::error!("Failed to create system tray: {}", e);
             }
@@ -836,6 +840,8 @@ pub fn run() {
             live_assist::commands::live_assist_cancel,
             live_assist::commands::live_assist_get_settings,
             live_assist::commands::live_assist_save_settings,
+            live_assist::commands::live_assist_get_brief,
+            live_assist::commands::live_assist_save_brief,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

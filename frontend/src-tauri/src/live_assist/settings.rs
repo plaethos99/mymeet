@@ -85,8 +85,6 @@ pub struct LiveAssistSettings {
     /// "none" | "minimal" | "low" | "medium" | "high"
     pub reasoning_effort: String,
     pub max_answer_tokens: u32,
-    /// Who the user is (name, role, project); used for suggested replies.
-    pub about_me: String,
 }
 
 impl Default for LiveAssistSettings {
@@ -100,7 +98,6 @@ impl Default for LiveAssistSettings {
             // Answers are read mid-meeting: speed over deliberation.
             reasoning_effort: "none".to_string(),
             max_answer_tokens: 600,
-            about_me: String::new(),
         }
     }
 }

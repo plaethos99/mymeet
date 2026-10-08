@@ -1,21 +1,27 @@
 // live_assist/prompt.rs
 //
-// Prompt construction for mid-meeting questions. The system prompt and the
-// transcript come first and only grow at the end, so repeated questions in
-// the same meeting reuse the providers' prompt cache (cheaper, faster).
+// Prompt construction for mid-meeting questions. The system prompt (with the
+// meeting brief) and the transcript come first and only grow at the end, so
+// repeated questions in the same meeting reuse the providers' prompt cache
+// (cheaper, faster). Everything that changes per click comes after.
 
+use super::brief::MeetingBrief;
 use serde::{Deserialize, Serialize};
 
 /// ~150k tokens. Keeps GPT-6 Luna under its higher-priced >272k input tier
 /// even for very long meetings; older lines are dropped first.
 const MAX_TRANSCRIPT_CHARS: usize = 600_000;
+/// Earlier replies shown to the model so it builds on them instead of
+/// repeating itself.
+const MAX_PREVIOUS_REPLIES: usize = 5;
+const MAX_PREVIOUS_REPLY_CHARS: usize = 800;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AskMode {
-    /// Answer the user's question about the meeting.
+    /// Answer a question the user typed about the meeting.
     Answer,
-    /// Draft what the user should say next.
+    /// The Answer button: draft what the user should say right now.
     Reply,
 }
 
@@ -34,25 +40,53 @@ pub struct TranscriptLine<'a> {
     pub text: &'a str,
 }
 
-fn system_prompt(about_me: &str) -> String {
+/// A reply already shown to the user earlier in this meeting.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviousReply {
+    /// Recording time the reply was requested at, in seconds.
+    #[serde(default)]
+    pub at_secs: f64,
+    /// What the user typed, empty for the Answer button.
+    #[serde(default)]
+    pub question: String,
+    pub answer: String,
+}
+
+fn system_prompt(brief: &MeetingBrief) -> String {
     let mut prompt = String::from(
-        "You are Meetily Live Assist. The user is in a meeting right now and reads your answer \
-         while it is still going on.\n\
+        "You are Meetily Live Assist. The user is in a meeting right now and reads your reply \
+         while the meeting continues, often to say it out loud.\n\
          You receive the transcript so far. It comes from speech recognition: there are no \
-         speaker labels and some words may be misheard.\n\
+         speaker labels, people talk over each other, and some words are misheard or garbled.\n\
          Rules:\n\
-         - Base answers on the transcript. If it does not cover the question, say so in one \
-           short sentence, then answer from general knowledge and mark that part as such.\n\
-         - Never invent what someone said, numbers, dates or commitments.\n\
-         - Be brief and scannable: lead with the direct answer, then at most 4 short bullets.\n\
-         - Reply in the language the user asks in.\n\
-         - Plain text only; simple '-' bullets are fine. No headings or tables.",
+         - Ground everything in the transcript and the user's brief below. If neither covers \
+           something, say so in a few words; mark anything from general knowledge as such.\n\
+         - Never invent what someone said, numbers, dates, progress or commitments.\n\
+         - Be brief and scannable. Plain text only; simple '-' bullets are fine. No headings or tables.\n\
+         - Reply in the language of the meeting unless the user writes in another language.",
     );
-    let about_me = about_me.trim();
-    if !about_me.is_empty() {
-        prompt.push_str("\n\nAbout the user (use this when speaking for them):\n");
-        prompt.push_str(about_me);
+    if brief.is_empty() {
+        return prompt;
     }
+
+    prompt.push_str("\n\n<user_brief>\n");
+    let names = brief.names();
+    if !names.is_empty() {
+        prompt.push_str(&format!("Name: {}\n", names.join(" / ")));
+    }
+    let sections = [
+        ("Role", &brief.role),
+        ("Meeting agenda", &brief.agenda),
+        ("What I'm working on and progress", &brief.work_status),
+        ("Notes", &brief.notes),
+    ];
+    for (title, value) in sections {
+        if !value.is_empty() {
+            prompt.push_str(&format!("{}:\n{}\n", title, value));
+        }
+    }
+    prompt.push_str("</user_brief>\nWhen speaking for the user, use their brief as their own knowledge.");
     prompt
 }
 
@@ -86,12 +120,28 @@ pub fn render_transcript(lines: &[TranscriptLine]) -> (String, bool) {
     (rendered[first_kept..].join("\n"), first_kept > 0)
 }
 
+fn render_previous_replies(previous: &[PreviousReply]) -> String {
+    let recent = &previous[previous.len().saturating_sub(MAX_PREVIOUS_REPLIES)..];
+    let mut out = String::new();
+    for reply in recent.iter().filter(|r| !r.answer.trim().is_empty()) {
+        let answer: String = reply.answer.trim().chars().take(MAX_PREVIOUS_REPLY_CHARS).collect();
+        let asked = if reply.question.trim().is_empty() {
+            "Answer button".to_string()
+        } else {
+            format!("asked \"{}\"", reply.question.trim())
+        };
+        out.push_str(&format!("[{}] ({}) {}\n", format_time(reply.at_secs), asked, answer));
+    }
+    out
+}
+
 pub fn build_messages(
-    about_me: &str,
+    brief: &MeetingBrief,
     meeting_name: Option<&str>,
     lines: &[TranscriptLine],
     mode: AskMode,
     question: &str,
+    previous: &[PreviousReply],
 ) -> Vec<ChatMessage> {
     let (transcript, truncated) = render_transcript(lines);
     let mut user = String::new();
@@ -107,6 +157,16 @@ pub fn build_messages(
     user.push_str("\n</transcript>\n\n");
     let cache_until = Some(user.len());
 
+    let earlier = render_previous_replies(previous);
+    if !earlier.is_empty() {
+        user.push_str(
+            "Replies already shown to the user in this meeting (build on these; don't repeat \
+             them unless the same thing is asked again):\n",
+        );
+        user.push_str(&earlier);
+        user.push('\n');
+    }
+
     let question = question.trim();
     match mode {
         AskMode::Answer => {
@@ -115,12 +175,18 @@ pub fn build_messages(
         }
         AskMode::Reply => {
             user.push_str(
-                "Task: someone in the meeting just asked the user something or is waiting for \
-                 their input. Find the most recent question or request aimed at the user near the \
-                 end of the transcript and write what the user can say now: first person, ready \
-                 to speak aloud, 2-4 sentences. Then add up to 3 short bullet talking points if \
-                 useful. If nothing is aimed at the user, say so in one line and suggest a useful \
-                 contribution instead.",
+                "The user just pressed Answer: they need something to say right now.\n\
+                 1. Find the most recent question, request or point the user should respond to, \
+                 near the end of the transcript: addressed to them by name, to \"you\", or to the \
+                 group. Look through crosstalk and garbled words.\n\
+                 2. Write what the user can say now: first person, 2-4 natural spoken sentences, \
+                 using facts from their brief (progress, numbers, dates, blockers).\n\
+                 3. Then up to 3 short '-' bullets with the key facts to mention.\n\
+                 If several questions came at once, answer the most recent or most important \
+                 first and add one line on each other one. If the transcript is too unclear to \
+                 tell what was asked, say so in a few words and give one short clarifying line \
+                 the user can say. If the meeting moved on since an earlier reply, answer the new \
+                 point.",
             );
             if !question.is_empty() {
                 user.push_str("\nExtra guidance from the user: ");
@@ -132,7 +198,7 @@ pub fn build_messages(
     vec![
         ChatMessage {
             role: "system",
-            content: system_prompt(about_me),
+            content: system_prompt(brief),
             cache_until: None,
         },
         ChatMessage {
@@ -155,30 +221,54 @@ mod tests {
         ]
     }
 
-    #[test]
-    fn transcript_prefix_is_identical_across_modes_for_prompt_caching() {
-        let a = build_messages("", Some("Standup"), &lines(), AskMode::Answer, "What's the budget?");
-        let r = build_messages("", Some("Standup"), &lines(), AskMode::Reply, "");
-        assert_eq!(a[0].content, r[0].content);
-        let end = a[1].content.find("</transcript>").unwrap();
-        assert_eq!(a[1].content[..end], r[1].content[..end]);
-        assert!(a[1].content.contains("[00:05] Budget is 40k for Q3."));
-        assert!(a[1].content.contains("[1:02:05] Can you own the rollout?"));
-        assert!(a[1].content.ends_with("What's the budget?"));
-        // The cacheable prefix ends right after the transcript, before the question.
-        let split = a[1].cache_until.unwrap();
-        assert!(a[1].content[..split].ends_with("</transcript>\n\n"));
-        assert_eq!(a[1].content[..split], r[1].content[..split]);
+    fn brief() -> MeetingBrief {
+        MeetingBrief {
+            name: "Chaithanya".into(),
+            nicknames: vec!["Chai".into()],
+            role: "Backend lead, payments".into(),
+            agenda: "1. Q3 rollout\n2. Hiring".into(),
+            work_status: "Payments API migration 70% done; webhooks left; ETA Oct 20".into(),
+            notes: String::new(),
+        }
     }
 
     #[test]
-    fn about_me_only_added_when_present() {
-        assert!(!build_messages(" ", None, &lines(), AskMode::Reply, "")[0]
-            .content
-            .contains("About the user"));
-        assert!(build_messages("PM for payments", None, &lines(), AskMode::Reply, "")[0]
-            .content
-            .contains("PM for payments"));
+    fn transcript_prefix_is_identical_across_modes_for_prompt_caching() {
+        let previous = vec![PreviousReply { at_secs: 61.0, question: String::new(), answer: "Auth is done.".into() }];
+        let a = build_messages(&brief(), Some("Standup"), &lines(), AskMode::Answer, "What's the budget?", &[]);
+        let r = build_messages(&brief(), Some("Standup"), &lines(), AskMode::Reply, "", &previous);
+        assert_eq!(a[0].content, r[0].content);
+        assert!(a[1].content.contains("[00:05] Budget is 40k for Q3."));
+        assert!(a[1].content.contains("[1:02:05] Can you own the rollout?"));
+        assert!(a[1].content.ends_with("What's the budget?"));
+        // The cacheable prefix ends right after the transcript; previous replies
+        // and the request come after it.
+        let split = a[1].cache_until.unwrap();
+        assert!(a[1].content[..split].ends_with("</transcript>\n\n"));
+        assert_eq!(a[1].content[..split], r[1].content[..split]);
+        assert!(r[1].content[split..].contains("[01:01] (Answer button) Auth is done."));
+    }
+
+    #[test]
+    fn brief_is_in_the_system_prompt_only_when_filled() {
+        let system = &build_messages(&brief(), None, &lines(), AskMode::Reply, "", &[])[0].content;
+        assert!(system.contains("Name: Chaithanya / Chai"));
+        assert!(system.contains("Meeting agenda:\n1. Q3 rollout\n2. Hiring"));
+        assert!(system.contains("ETA Oct 20"));
+        assert!(!system.contains("Notes:"));
+        let empty = &build_messages(&MeetingBrief::default(), None, &lines(), AskMode::Reply, "", &[])[0].content;
+        assert!(!empty.contains("<user_brief>"));
+    }
+
+    #[test]
+    fn only_the_latest_previous_replies_are_included() {
+        let previous: Vec<PreviousReply> = (0..8)
+            .map(|i| PreviousReply { at_secs: i as f64, question: format!("q{}", i), answer: format!("a{}", i) })
+            .collect();
+        let rendered = render_previous_replies(&previous);
+        assert!(!rendered.contains("a2"));
+        assert!(rendered.contains("(asked \"q3\") a3"));
+        assert!(rendered.ends_with("a7\n"));
     }
 
     #[test]

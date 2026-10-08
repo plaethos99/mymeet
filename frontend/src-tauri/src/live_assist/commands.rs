@@ -3,7 +3,8 @@
 // Tauri commands for Live Assist: ask a question about the meeting in
 // progress and stream the answer back through `live-assist-event`.
 
-use super::prompt::{build_messages, AskMode, TranscriptLine};
+use super::brief::{self, MeetingBrief};
+use super::prompt::{build_messages, AskMode, PreviousReply, TranscriptLine};
 use super::settings::{self, Backend, LiveAssistSettings};
 use super::stream::{build_request, stream_chat};
 use crate::database::repositories::setting::SettingsRepository;
@@ -113,6 +114,24 @@ pub async fn live_assist_save_settings<R: Runtime>(
 }
 
 #[tauri::command]
+pub async fn live_assist_get_brief() -> Result<MeetingBrief, String> {
+    Ok(brief::current())
+}
+
+#[tauri::command]
+pub async fn live_assist_save_brief<R: Runtime>(
+    app: AppHandle<R>,
+    brief: MeetingBrief,
+) -> Result<MeetingBrief, String> {
+    info!(
+        "Live Assist brief saved: {} name(s), {} agenda item(s)",
+        brief.names().len(),
+        brief.agenda_items().len()
+    );
+    brief::save(&app, brief)
+}
+
+#[tauri::command]
 pub async fn live_assist_cancel(request_id: String) -> Result<bool, String> {
     let token = ACTIVE_REQUESTS
         .lock()
@@ -129,6 +148,7 @@ pub async fn live_assist_ask<R: Runtime>(
     request_id: String,
     question: String,
     mode: AskMode,
+    previous_replies: Option<Vec<PreviousReply>>,
 ) -> Result<AskResult, String> {
     if mode == AskMode::Answer && question.trim().is_empty() {
         return Err("Type a question first.".to_string());
@@ -141,7 +161,8 @@ pub async fn live_assist_ask<R: Runtime>(
         .insert(request_id.clone(), cancel.clone());
     let _active = ActiveRequest(request_id.clone());
 
-    let result = ask_inner(&app, &state, &request_id, &question, mode, &cancel).await;
+    let previous = previous_replies.unwrap_or_default();
+    let result = ask_inner(&app, &state, &request_id, &question, mode, &previous, &cancel).await;
     match &result {
         Ok(done) => emit(&app, LiveAssistEvent {
             request_id: &request_id,
@@ -169,6 +190,7 @@ async fn ask_inner<R: Runtime>(
     request_id: &str,
     question: &str,
     mode: AskMode,
+    previous: &[PreviousReply],
     cancel: &CancellationToken,
 ) -> Result<AskResult, String> {
     let settings = settings::load(app);
@@ -191,7 +213,7 @@ async fn ask_inner<R: Runtime>(
         .iter()
         .map(|s| TranscriptLine { start_secs: s.audio_start_time, text: &s.text })
         .collect();
-    let messages = build_messages(&settings.about_me, meeting_name.as_deref(), &lines, mode, question);
+    let messages = build_messages(&brief::current(), meeting_name.as_deref(), &lines, mode, question, previous);
 
     let steps: Vec<_> = settings.chain.iter().filter(|step| step.enabled).collect();
     let mut errors: Vec<String> = Vec::new();

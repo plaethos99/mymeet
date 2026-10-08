@@ -5,7 +5,9 @@
 // then GPT-6 Luna (both via OpenRouter, fastest provider first), then
 // DeepSeek's own API as the failsafe.
 
+pub mod brief;
 pub mod commands;
+pub mod mention;
 pub mod prompt;
 pub mod settings;
 pub mod stream;

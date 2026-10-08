@@ -9,7 +9,6 @@ import { Input } from './ui/input';
 import { Label } from './ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import { Switch } from './ui/switch';
-import { Textarea } from './ui/textarea';
 
 type Backend = 'openrouter' | 'deepseek';
 
@@ -29,7 +28,6 @@ interface LiveAssistSettingsData {
   deepseekApiKey: string | null;
   reasoningEffort: 'none' | 'minimal' | 'low' | 'medium' | 'high';
   maxAnswerTokens: number;
-  aboutMe: string;
 }
 
 const STEP_ROLES = ['First choice', 'Second choice', 'Failsafe', 'Failsafe', 'Failsafe'];
@@ -109,8 +107,9 @@ export function LiveAssistSettings() {
     <div className="max-w-2xl space-y-8 pb-10">
       <p className="text-sm text-gray-600">
         Live Assist answers questions during a recording using the full transcript so far. Use the panel on the
-        recording screen, or press Alt+R to get a suggested reply to the latest question aimed at you.
-        The transcript is sent to the model providers you choose here.
+        recording screen: press Answer (Alt+R) for a reply to the latest question aimed at you. Your name,
+        agenda and work status go in the Meeting brief on the recording screen. The transcript and brief are
+        sent to the model providers you choose here.
       </p>
 
       <section className="space-y-3">
@@ -211,17 +210,6 @@ export function LiveAssistSettings() {
           <Label>DeepSeek base URL</Label>
           <Input value={settings.deepseekBaseUrl} onChange={e => set('deepseekBaseUrl', e.target.value)} placeholder="https://api.deepseek.com" />
         </div>
-      </section>
-
-      <section className="space-y-3">
-        <h3 className="text-base font-semibold text-gray-900">About you</h3>
-        <Textarea
-          value={settings.aboutMe}
-          onChange={e => set('aboutMe', e.target.value)}
-          rows={4}
-          placeholder="e.g. I'm Sam, product manager for the payments team. I own the Q3 rollout and the vendor contract."
-        />
-        <p className="text-xs text-gray-500">Used so suggested replies sound like you and know your role.</p>
       </section>
 
       <Button onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save Live Assist settings'}</Button>

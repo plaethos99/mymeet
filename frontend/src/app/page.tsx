@@ -190,9 +190,9 @@ export default function Home() {
   // Computed values using global status
   const isProcessingStop = status === RecordingStatus.PROCESSING_TRANSCRIPTS || isProcessing;
 
-  // Live Assist answers from the in-progress recording's transcript
+  // Live Assist: brief before the meeting, answers during it
   const [liveAssistOpen, setLiveAssistOpen] = useState(true);
-  const showLiveAssist = recordingState.isRecording && liveAssistOpen;
+  const showLiveAssist = liveAssistOpen;
 
   return (
     <div className="flex flex-col h-screen bg-gray-50">
@@ -219,15 +219,17 @@ export default function Home() {
           showModal={showModal}
         />
 
-        {showLiveAssist && <LiveAssistPanel onCollapse={() => setLiveAssistOpen(false)} />}
-        {recordingState.isRecording && !liveAssistOpen && (
+        {showLiveAssist && (
+          <LiveAssistPanel isRecording={recordingState.isRecording} onCollapse={() => setLiveAssistOpen(false)} />
+        )}
+        {!liveAssistOpen && (
           <button
             onClick={() => setLiveAssistOpen(true)}
             className="fixed right-4 top-20 z-20 flex items-center gap-1.5 rounded-full bg-white px-3 py-2 text-sm font-medium text-blue-600 shadow-lg hover:bg-blue-50"
             title="Open Live Assist"
           >
             <Sparkles className="w-4 h-4" />
-            Ask AI
+            Live Assist
           </button>
         )}
 
