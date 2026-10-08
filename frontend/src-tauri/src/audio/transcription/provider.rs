@@ -4,6 +4,7 @@
 // transcription engines (Whisper, Parakeet, future providers).
 
 use async_trait::async_trait;
+use std::time::Duration;
 
 // ============================================================================
 // TRANSCRIPTION PROVIDER TRAIT & ERROR TYPES
@@ -45,6 +46,19 @@ pub struct TranscriptResult {
     pub is_partial: bool,
 }
 
+/// How a provider wants consecutive VAD segments merged before transcription.
+/// Local engines transcribe each segment as it arrives; cloud engines with a
+/// per-request minimum charge (Groq bills 10s minimum) prefer larger batches.
+#[derive(Debug, Clone, Copy)]
+pub struct BatchPolicy {
+    /// Send once this much speech has accumulated.
+    pub target_secs: f32,
+    /// Never let a single request grow past this.
+    pub max_secs: f32,
+    /// Send whatever is buffered if no new segment arrives for this long.
+    pub idle_flush: Duration,
+}
+
 /// Trait for transcription providers (Whisper, Parakeet, future providers)
 #[async_trait]
 pub trait TranscriptionProvider: Send + Sync {
@@ -70,4 +84,9 @@ pub trait TranscriptionProvider: Send + Sync {
 
     /// Get the provider name (for logging/debugging)
     fn provider_name(&self) -> &'static str;
+
+    /// Segment batching preference; `None` transcribes each segment on its own.
+    fn batch_policy(&self) -> Option<BatchPolicy> {
+        None
+    }
 }

@@ -10,6 +10,7 @@ import { showRecordingNotification } from '@/lib/recordingNotification';
 import {
   getProviderCommands,
   hasDownloadingModel,
+  isCloudProvider,
   type ModelWithStatus,
 } from '@/lib/transcription-model-readiness';
 import { toast } from 'sonner';
@@ -27,6 +28,7 @@ interface UseRecordingStartReturn {
 
 interface TranscriptConfig {
   provider?: string;
+  apiKey?: string | null;
 }
 
 /**
@@ -82,6 +84,10 @@ export function useRecordingStart(
   const checkTranscriptionModelReady = useCallback(async (): Promise<boolean> => {
     try {
       const provider = await getTranscriptionProvider();
+      if (isCloudProvider(provider)) {
+        const config = await invoke<TranscriptConfig | null>('api_get_transcript_config');
+        return Boolean(config?.apiKey?.trim());
+      }
       const commands = getProviderCommands(provider);
 
       if (commands) {
@@ -137,7 +143,7 @@ export function useRecordingStart(
           Analytics.trackButtonClick('start_recording_blocked_downloading', 'home_page');
         } else {
           toast.error('Transcription model not ready', {
-            description: 'Please download a transcription model before recording.',
+            description: 'Download a transcription model, or add your Groq API key for cloud transcription.',
             duration: 5000,
           });
           showModal?.('modelSelector', 'Transcription model setup required');
@@ -229,7 +235,7 @@ export function useRecordingStart(
               Analytics.trackButtonClick('start_recording_blocked_downloading', 'sidebar_auto');
             } else {
               toast.error('Transcription model not ready', {
-                description: 'Please download a transcription model before recording.',
+                description: 'Download a transcription model, or add your Groq API key for cloud transcription.',
                 duration: 5000,
               });
               showModal?.('modelSelector', 'Transcription model setup required');
@@ -328,7 +334,7 @@ export function useRecordingStart(
           Analytics.trackButtonClick('start_recording_blocked_downloading', 'sidebar_direct');
         } else {
           toast.error('Transcription model not ready', {
-            description: 'Please download a transcription model before recording.',
+            description: 'Download a transcription model, or add your Groq API key for cloud transcription.',
             duration: 5000,
           });
           showModal?.('modelSelector', 'Transcription model setup required');

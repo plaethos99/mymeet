@@ -70,6 +70,8 @@ pub fn start_transcription_task<R: Runtime>(
             }
         };
 
+        super::batcher::reset_progress();
+
         // Create parallel workers for faster processing while preserving ALL chunks
         const NUM_WORKERS: usize = 1; // Serial processing ensures transcripts emit in chronological order
         let (work_sender, work_receiver) = tokio::sync::mpsc::unbounded_channel::<AudioChunk>();
@@ -126,6 +128,8 @@ pub fn start_transcription_task<R: Runtime>(
 
                     match chunk {
                         Some(chunk) => {
+                            // Counts this chunk as finished on every exit path (used by live Q&A)
+                            let _finished = super::batcher::FinishedGuard;
                             // PERFORMANCE OPTIMIZATION: Reduce logging in hot path
                             // Only log every 10th chunk per worker to reduce I/O overhead
                             let should_log_this_chunk = chunk.chunk_id % 10 == 0;
@@ -314,21 +318,31 @@ pub fn start_transcription_task<R: Runtime>(
 
         // Main dispatcher: receive chunks and distribute to workers
         let mut receiver = transcription_receiver;
-        while let Some(chunk) = receiver.recv().await {
-            let queued = chunks_queued.fetch_add(1, Ordering::SeqCst) + 1;
-            info!(
-                "📥 Dispatching chunk {} to workers (total queued: {})",
-                chunk.chunk_id, queued
-            );
+        if let Some(policy) = transcription_engine.batch_policy() {
+            info!("📦 {} batches speech segments (target {:.0}s)", transcription_engine.provider_name(), policy.target_secs);
+            super::batcher::dispatch_batched(receiver, &work_sender, policy, || {
+                chunks_queued.fetch_add(1, Ordering::SeqCst);
+            })
+            .await;
+        } else {
+            while let Some(chunk) = receiver.recv().await {
+                let queued = chunks_queued.fetch_add(1, Ordering::SeqCst) + 1;
+                info!(
+                    "📥 Dispatching chunk {} to workers (total queued: {})",
+                    chunk.chunk_id, queued
+                );
+                super::batcher::mark_dispatched();
 
-            if let Err(_) = work_sender.send(chunk) {
-                error!("❌ Failed to send chunk to workers - this should not happen!");
-                break;
+                if let Err(_) = work_sender.send(chunk) {
+                    error!("❌ Failed to send chunk to workers - this should not happen!");
+                    break;
+                }
             }
         }
 
         // Signal that input is finished
         input_finished.store(true, Ordering::SeqCst);
+        super::batcher::mark_session_finished();
         drop(work_sender); // Close the channel to signal workers
 
         let total_chunks_queued = chunks_queued.load(Ordering::SeqCst);

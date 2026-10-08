@@ -5,6 +5,7 @@ import { Input } from './ui/input';
 import { Button } from './ui/button';
 import { Label } from './ui/label';
 import { Eye, EyeOff, Lock, Unlock } from 'lucide-react';
+import { toast } from 'sonner';
 import { ModelManager } from './WhisperModelManager';
 import { ParakeetModelManager } from './ParakeetModelManager';
 
@@ -55,10 +56,40 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
         parakeet: [], // Model selection handled by ParakeetModelManager component
         deepgram: ['nova-2-phonecall'],
         elevenLabs: ['eleven_multilingual_v2'],
-        groq: ['llama-3.3-70b-versatile'],
+        groq: ['whisper-large-v3-turbo', 'whisper-large-v3'],
         openai: ['gpt-4o'],
     };
-    const requiresApiKey = transcriptModelConfig.provider === 'deepgram' || transcriptModelConfig.provider === 'elevenLabs' || transcriptModelConfig.provider === 'openai' || transcriptModelConfig.provider === 'groq';
+    const requiresApiKey = uiProvider === 'deepgram' || uiProvider === 'elevenLabs' || uiProvider === 'openai' || uiProvider === 'groq';
+    const [groqModel, setGroqModel] = useState<string>(
+        transcriptModelConfig.provider === 'groq' ? transcriptModelConfig.model : modelOptions.groq[0]
+    );
+    const [isSavingCloud, setIsSavingCloud] = useState(false);
+
+    const saveGroqConfig = async () => {
+        if (!apiKey?.trim()) {
+            toast.error('Enter your Groq API key first');
+            return;
+        }
+        setIsSavingCloud(true);
+        try {
+            await invoke('api_save_transcript_config', {
+                provider: 'groq',
+                model: groqModel,
+                apiKey: apiKey.trim(),
+            });
+            setTranscriptModelConfig({ provider: 'groq', model: groqModel, apiKey: apiKey.trim() });
+            setIsApiKeyLocked(true);
+            toast.success('Groq transcription enabled', {
+                description: `${groqModel} will be used for new recordings.`,
+            });
+            onModelSelect?.();
+        } catch (err) {
+            console.error('Failed to save Groq transcription config:', err);
+            toast.error('Could not save Groq settings', { description: String(err) });
+        } finally {
+            setIsSavingCloud(false);
+        }
+    };
 
     const handleInputClick = () => {
         if (isApiKeyLocked) {
@@ -123,18 +154,23 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                                 <SelectContent>
                                     <SelectItem value="parakeet">⚡ Parakeet (Recommended - Real-time / Accurate)</SelectItem>
                                     <SelectItem value="localWhisper">🏠 Local Whisper (High Accuracy)</SelectItem>
+                                    <SelectItem value="groq">☁️ Groq Whisper (Cloud - Fast)</SelectItem>
                                     {/* <SelectItem value="deepgram">☁️ Deepgram (Backup)</SelectItem>
                                     <SelectItem value="elevenLabs">☁️ ElevenLabs</SelectItem>
-                                    <SelectItem value="groq">☁️ Groq</SelectItem>
                                     <SelectItem value="openai">☁️ OpenAI</SelectItem> */}
                                 </SelectContent>
                             </Select>
 
                             {uiProvider !== 'localWhisper' && uiProvider !== 'parakeet' && (
                                 <Select
-                                    value={transcriptModelConfig.model}
+                                    value={uiProvider === 'groq' ? groqModel : transcriptModelConfig.model}
                                     onValueChange={(value) => {
                                         const model = value as TranscriptModelProps['model'];
+                                        if (uiProvider === 'groq') {
+                                            // Saved together with the API key below
+                                            setGroqModel(model);
+                                            return;
+                                        }
                                         setTranscriptModelConfig({ ...transcriptModelConfig, provider: uiProvider, model });
                                     }}
                                 >
@@ -217,6 +253,19 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                                     </Button>
                                 </div>
                             </div>
+                        </div>
+                    )}
+
+                    {uiProvider === 'groq' && (
+                        <div className="mx-1 space-y-3">
+                            <p className="text-xs text-gray-500">
+                                Speech is sent to Groq for transcription (billed per audio hour, 10s minimum per request;
+                                Meetily groups speech into ~10s pieces). Get a key at console.groq.com.
+                                {transcriptModelConfig.provider === 'groq' && ' Groq is the active transcription provider.'}
+                            </p>
+                            <Button type="button" onClick={saveGroqConfig} disabled={isSavingCloud}>
+                                {isSavingCloud ? 'Saving…' : 'Use Groq for transcription'}
+                            </Button>
                         </div>
                     )}
                 </div>

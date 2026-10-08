@@ -11,6 +11,8 @@ import { StatusOverlays } from '@/app/_components/StatusOverlays';
 import Analytics from '@/lib/analytics';
 import { SettingsModals } from './_components/SettingsModal';
 import { TranscriptPanel } from './_components/TranscriptPanel';
+import { LiveAssistPanel } from './_components/LiveAssistPanel';
+import { Sparkles } from 'lucide-react';
 import { useModalState } from '@/hooks/useModalState';
 import { useRecordingStateSync } from '@/hooks/useRecordingStateSync';
 import { useRecordingStart } from '@/hooks/useRecordingStart';
@@ -188,6 +190,10 @@ export default function Home() {
   // Computed values using global status
   const isProcessingStop = status === RecordingStatus.PROCESSING_TRANSCRIPTS || isProcessing;
 
+  // Live Assist answers from the in-progress recording's transcript
+  const [liveAssistOpen, setLiveAssistOpen] = useState(true);
+  const showLiveAssist = recordingState.isRecording && liveAssistOpen;
+
   return (
     <div className="flex flex-col h-screen bg-gray-50">
       {/* All Modals supported*/}
@@ -213,6 +219,18 @@ export default function Home() {
           showModal={showModal}
         />
 
+        {showLiveAssist && <LiveAssistPanel onCollapse={() => setLiveAssistOpen(false)} />}
+        {recordingState.isRecording && !liveAssistOpen && (
+          <button
+            onClick={() => setLiveAssistOpen(true)}
+            className="fixed right-4 top-20 z-20 flex items-center gap-1.5 rounded-full bg-white px-3 py-2 text-sm font-medium text-blue-600 shadow-lg hover:bg-blue-50"
+            title="Open Live Assist"
+          >
+            <Sparkles className="w-4 h-4" />
+            Ask AI
+          </button>
+        )}
+
         {/* Recording controls - only show when permissions are granted or already recording and not showing status messages */}
         {(hasMicrophone || isRecording) &&
           status !== RecordingStatus.PROCESSING_TRANSCRIPTS &&
@@ -221,7 +239,8 @@ export default function Home() {
               <div
                 className="flex justify-center pl-8 transition-[margin] duration-300"
                 style={{
-                  marginLeft: sidebarCollapsed ? '4rem' : '16rem'
+                  marginLeft: sidebarCollapsed ? '4rem' : '16rem',
+                  marginRight: showLiveAssist ? '360px' : 0
                 }}
               >
                 <div className="w-2/3 max-w-[750px] flex justify-center">

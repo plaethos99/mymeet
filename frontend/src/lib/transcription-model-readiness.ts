@@ -21,6 +21,13 @@ const PROVIDER_COMMANDS: Record<string, ProviderCommands> = {
   },
 };
 
+/** Cloud providers have no local model; they are ready once an API key is saved. */
+const CLOUD_PROVIDERS = new Set(['groq']);
+
+export function isCloudProvider(provider: string): boolean {
+  return CLOUD_PROVIDERS.has(provider);
+}
+
 export function getProviderCommands(provider: string): ProviderCommands | null {
   return PROVIDER_COMMANDS[provider] ?? null;
 }

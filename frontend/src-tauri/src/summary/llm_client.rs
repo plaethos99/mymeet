@@ -61,7 +61,7 @@ pub fn build_openai_compat_chat_body(
         (None, None, None)
     };
 
-    serde_json::json!(ChatRequest {
+    let mut body = serde_json::json!(ChatRequest {
         model: model_name.to_string(),
         messages: vec![
             ChatMessage {
@@ -77,7 +77,13 @@ pub fn build_openai_compat_chat_body(
         temperature: temperature_val,
         top_p: top_p_val,
         reasoning_effort: (*provider == LLMProvider::Ollama).then_some("none"),
-    })
+    });
+    if *provider == LLMProvider::OpenRouter {
+        // Summaries are long outputs: route to the provider with the highest
+        // tokens/sec, still falling back to others if it is unavailable.
+        body["provider"] = serde_json::json!({ "sort": "throughput", "allow_fallbacks": true });
+    }
+    body
 }
 
 // Generic structure for OpenAI-compatible API chat responses
@@ -576,6 +582,13 @@ mod tests {
                 .get("reasoning_effort")
                 .is_none());
         }
+        let openrouter = build_openai_compat_chat_body(
+            &LLMProvider::OpenRouter, "openai/gpt-6-luna", "sys", "user", None, None, None,
+        );
+        assert_eq!(openrouter["provider"]["sort"], "throughput");
+        assert!(build_openai_compat_chat_body(&LLMProvider::OpenAI, "m", "s", "u", None, None, None)
+            .get("provider")
+            .is_none());
         let ollama = build_openai_compat_chat_body(
             &LLMProvider::Ollama, "model", "sys", "user", None, None, None,
         );

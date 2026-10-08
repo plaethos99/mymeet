@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   getProviderCommands,
   hasDownloadingModel,
+  isCloudProvider,
 } from '../../src/lib/transcription-model-readiness';
 
 describe('transcription model readiness', () => {
@@ -24,6 +25,13 @@ describe('transcription model readiness', () => {
 
   test('does not silently treat an unsupported provider as Parakeet', () => {
     expect(getProviderCommands('deepgram')).toBeNull();
+  });
+
+  test('treats Groq as a cloud provider without local model commands', () => {
+    expect(isCloudProvider('groq')).toBeTrue();
+    expect(getProviderCommands('groq')).toBeNull();
+    expect(isCloudProvider('parakeet')).toBeFalse();
+    expect(isCloudProvider('localWhisper')).toBeFalse();
   });
 
   test('recognizes only active downloads', () => {

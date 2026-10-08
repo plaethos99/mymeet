@@ -47,6 +47,7 @@ pub mod onboarding;
 pub mod openai;
 pub mod anthropic;
 pub mod groq;
+pub mod live_assist;
 pub mod openrouter;
 pub mod parakeet_engine;
 pub mod state;
@@ -830,6 +831,11 @@ pub fn run() {
             audio::import::start_import_audio_command,
             audio::import::cancel_import_command,
             audio::import::is_import_in_progress_command,
+            // Live Assist (mid-meeting Q&A)
+            live_assist::commands::live_assist_ask,
+            live_assist::commands::live_assist_cancel,
+            live_assist::commands::live_assist_get_settings,
+            live_assist::commands::live_assist_save_settings,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

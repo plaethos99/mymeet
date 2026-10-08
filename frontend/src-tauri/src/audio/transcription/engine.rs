@@ -37,6 +37,14 @@ impl TranscriptionEngine {
         }
     }
 
+    /// Segment batching preference (only trait-based cloud providers batch)
+    pub fn batch_policy(&self) -> Option<super::provider::BatchPolicy> {
+        match self {
+            Self::Provider(provider) => provider.batch_policy(),
+            _ => None,
+        }
+    }
+
     /// Get the provider name for logging
     pub fn provider_name(&self) -> &str {
         match self {
@@ -135,10 +143,18 @@ pub async fn validate_transcription_model_ready<R: Runtime>(app: &AppHandle<R>) 
                 }
             }
         }
+        "groq" => {
+            info!("🔍 Validating Groq transcription settings...");
+            super::groq_provider::GroqProvider::new(
+                config.api_key.unwrap_or_default(),
+                config.model,
+            )
+            .map(|_| ())
+        }
         other => {
-            warn!("❌ Unsupported transcription provider for local recording: {}", other);
+            warn!("❌ Unsupported transcription provider for recording: {}", other);
             Err(format!(
-                "Provider '{}' is not supported for local transcription. Please select 'localWhisper' or 'parakeet'.",
+                "Provider '{}' is not supported for recording. Please select 'parakeet', 'localWhisper' or 'groq'.",
                 other
             ))
         }
@@ -211,6 +227,14 @@ pub async fn get_or_init_transcription_engine<R: Runtime>(
                     Err("Parakeet engine not initialized. This should not happen after validation.".to_string())
                 }
             }
+        }
+        "groq" => {
+            info!("☁️ Initializing Groq Whisper transcription (model: {})", config.model);
+            let provider = super::groq_provider::GroqProvider::new(
+                config.api_key.unwrap_or_default(),
+                config.model,
+            )?;
+            Ok(TranscriptionEngine::Provider(Arc::new(provider)))
         }
         "localWhisper" | _ => {
             info!("🎤 Initializing Whisper transcription engine");
