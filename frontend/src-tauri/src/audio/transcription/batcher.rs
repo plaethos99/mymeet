@@ -18,11 +18,13 @@ const TARGET_SAMPLE_RATE: u32 = 16_000;
 /// recording-relative timestamps stay close to the truth.
 const MAX_GAP_SECS: f64 = 0.5;
 /// The live VAD closes a segment only after 500ms of silence, so a question
-/// that just ended may not have reached the transcriber yet.
-const VAD_SETTLE: Duration = Duration::from_millis(800);
+/// that is still being spoken (or just ended) hasn't reached the transcriber
+/// yet. Wait at most this long for it; never wait when nobody is speaking.
+const VAD_SETTLE_MAX: Duration = Duration::from_millis(800);
 
 static FLUSH_REQUEST: LazyLock<Notify> = LazyLock::new(Notify::new);
 static SESSION_ACTIVE: AtomicBool = AtomicBool::new(false);
+static LIVE_SPEECH_ACTIVE: AtomicBool = AtomicBool::new(false);
 static HAS_BUFFERED_AUDIO: AtomicBool = AtomicBool::new(false);
 static CHUNKS_DISPATCHED: AtomicU64 = AtomicU64::new(0);
 static CHUNKS_FINISHED: AtomicU64 = AtomicU64::new(0);
@@ -38,6 +40,12 @@ pub fn reset_progress() {
 /// Called once the recording's audio input has closed.
 pub fn mark_session_finished() {
     SESSION_ACTIVE.store(false, Ordering::SeqCst);
+    LIVE_SPEECH_ACTIVE.store(false, Ordering::SeqCst);
+}
+
+/// Updated by the audio pipeline after every VAD step.
+pub fn set_live_speech_active(active: bool) {
+    LIVE_SPEECH_ACTIVE.store(active, Ordering::Relaxed);
 }
 
 pub fn mark_dispatched() {
@@ -57,8 +65,12 @@ impl Drop for FinishedGuard {
 /// Send any buffered speech now and wait (up to `timeout`) until every
 /// dispatched chunk has been transcribed. Returns false on timeout.
 pub async fn flush_and_wait_idle(timeout: Duration) -> bool {
-    if SESSION_ACTIVE.load(Ordering::SeqCst) {
-        tokio::time::sleep(VAD_SETTLE).await;
+    let settle_until = tokio::time::Instant::now() + VAD_SETTLE_MAX;
+    while SESSION_ACTIVE.load(Ordering::SeqCst)
+        && LIVE_SPEECH_ACTIVE.load(Ordering::Relaxed)
+        && tokio::time::Instant::now() < settle_until
+    {
+        tokio::time::sleep(Duration::from_millis(40)).await;
     }
     if HAS_BUFFERED_AUDIO.load(Ordering::SeqCst) {
         FLUSH_REQUEST.notify_one();

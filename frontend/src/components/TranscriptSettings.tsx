@@ -260,7 +260,7 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                         <div className="mx-1 space-y-3">
                             <p className="text-xs text-gray-500">
                                 Speech is sent to Groq for transcription (billed per audio hour, 10s minimum per request;
-                                Meetily groups speech into ~10s pieces). Get a key at console.groq.com.
+                                MyMeeting groups speech into ~10s pieces). Get a key at console.groq.com.
                                 {transcriptModelConfig.provider === 'groq' && ' Groq is the active transcription provider.'}
                             </p>
                             <Button type="button" onClick={saveGroqConfig} disabled={isSavingCloud}>

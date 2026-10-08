@@ -16,7 +16,7 @@ use super::vad::{ContinuousVadProcessor};
 /// How long a silence must last before the VAD closes a speech segment, and
 /// therefore how long the audio clips handed to the ASR engine are.
 ///
-/// Live-path policy: 500ms (matches the established Meetily Pro live policy).
+/// Live-path policy: 500ms.
 /// The batch paths (`import.rs` / `retranscription.rs`) use 2000ms instead —
 /// they have no latency requirement, so they optimize purely for ASR request
 /// length. The live path cannot: with continuous audio (e.g. a podcast played
@@ -857,7 +857,12 @@ impl AudioPipeline {
                             let mixed_with_gain = mixed_clean;
 
                             // STEP 3: Send mixed audio for transcription (VAD + Whisper)
-                            match self.vad_processor.process_audio(&mixed_with_gain) {
+                            let vad_result = self.vad_processor.process_audio(&mixed_with_gain);
+                            // Live Assist only waits for speech that is still being spoken.
+                            crate::audio::transcription::batcher::set_live_speech_active(
+                                self.vad_processor.in_speech(),
+                            );
+                            match vad_result {
                                 Ok(speech_segments) => {
                                     for segment in speech_segments {
                                         let duration_ms = segment.end_timestamp_ms - segment.start_timestamp_ms;

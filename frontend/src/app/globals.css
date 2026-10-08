@@ -212,3 +212,23 @@
     overflow: visible !important;
   }
 }
+/* Live Assist meeting report: print only the report ("Print / PDF") */
+@media print {
+  body.printing-report * {
+    visibility: hidden;
+  }
+  body.printing-report #meeting-report,
+  body.printing-report #meeting-report * {
+    visibility: visible;
+  }
+  body.printing-report #meeting-report {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    overflow: visible;
+  }
+  body.printing-report #meeting-report .report-chart,
+  body.printing-report #meeting-report table {
+    break-inside: avoid;
+  }
+}

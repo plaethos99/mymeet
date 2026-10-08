@@ -1,5 +1,6 @@
 MIT License
 
+Copyright (c) 2026 plaethos99 (MyMeeting modifications)
 Copyright (c) 2024 Zackriya Solutions
 
 Permission is hereby granted, free of charge, to any person obtaining a copy

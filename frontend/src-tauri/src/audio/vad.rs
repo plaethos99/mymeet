@@ -87,6 +87,12 @@ impl ContinuousVadProcessor {
         })
     }
 
+    /// True while someone is speaking, or paused for less than the redemption
+    /// time (the segment is still open and hasn't been transcribed yet).
+    pub fn in_speech(&self) -> bool {
+        self.in_speech
+    }
+
     /// Process incoming audio samples and return any complete speech segments
     /// Handles resampling from input sample rate to 16kHz for VAD processing
     pub fn process_audio(&mut self, samples: &[f32]) -> Result<Vec<SpeechSegment>> {

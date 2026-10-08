@@ -20,7 +20,8 @@ use tokio_util::sync::CancellationToken;
 
 const EVENT_NAME: &str = "live-assist-event";
 /// How long a question waits for speech that is still being transcribed.
-const TRANSCRIPT_CATCH_UP: Duration = Duration::from_secs(5);
+/// Kept short: answering fast matters more than the last half-sentence.
+const TRANSCRIPT_CATCH_UP: Duration = Duration::from_millis(2500);
 
 static ACTIVE_REQUESTS: LazyLock<Mutex<HashMap<String, CancellationToken>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -70,7 +71,7 @@ impl Drop for ActiveRequest {
     }
 }
 
-async fn api_key_for(
+pub(crate) async fn api_key_for(
     backend: Backend,
     settings: &LiveAssistSettings,
     state: &State<'_, AppState>,

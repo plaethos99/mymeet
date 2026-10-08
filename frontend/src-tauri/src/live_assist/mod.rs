@@ -9,5 +9,6 @@ pub mod brief;
 pub mod commands;
 pub mod mention;
 pub mod prompt;
+pub mod report;
 pub mod settings;
 pub mod stream;

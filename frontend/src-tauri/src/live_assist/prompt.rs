@@ -55,7 +55,7 @@ pub struct PreviousReply {
 
 fn system_prompt(brief: &MeetingBrief) -> String {
     let mut prompt = String::from(
-        "You are Meetily Live Assist. The user is in a meeting right now and reads your reply \
+        "You are MyMeeting Live Assist. The user is in a meeting right now and reads your reply \
          while the meeting continues, often to say it out loud.\n\
          You receive the transcript so far. It comes from speech recognition: there are no \
          speaker labels, people talk over each other, and some words are misheard or garbled.\n\

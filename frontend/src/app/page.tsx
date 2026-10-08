@@ -237,7 +237,9 @@ export default function Home() {
         {(hasMicrophone || isRecording) &&
           status !== RecordingStatus.PROCESSING_TRANSCRIPTS &&
           status !== RecordingStatus.SAVING && (
-            <div className="fixed bottom-12 left-0 right-0 z-10">
+            // The strip spans the window; only the controls take clicks, so the
+            // Live Assist panel underneath (Answer button) stays clickable.
+            <div className="fixed bottom-12 left-0 right-0 z-10 pointer-events-none">
               <div
                 className="flex justify-center pl-8 transition-[margin] duration-300"
                 style={{
@@ -246,7 +248,7 @@ export default function Home() {
                 }}
               >
                 <div className="w-2/3 max-w-[750px] flex justify-center">
-                  <div className="bg-white rounded-full shadow-lg flex items-center">
+                  <div className="bg-white rounded-full shadow-lg flex items-center pointer-events-auto">
                     <RecordingControls
                       isRecording={recordingState.isRecording}
                       onRecordingStop={(callApi = true) => handleRecordingStop(callApi)}

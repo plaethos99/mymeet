@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { useTranscripts } from '@/contexts/TranscriptContext';
 import { MeetingBriefForm } from './MeetingBriefForm';
+import { LAST_REPLIES_KEY } from '@/components/MeetingDetails/MeetingReportView';
 
 /**
  * LiveAssistPanel
@@ -114,11 +115,24 @@ export function LiveAssistPanel({ isRecording, onCollapse }: LiveAssistPanelProp
   transcriptsRef.current = transcripts;
 
   // A new recording starts with a clean reply history on the Answers tab.
+  // When it ends, hand the replies to the meeting report.
+  const wasRecordingRef = useRef(isRecording);
   useEffect(() => {
-    if (!isRecording) return;
-    setTab('answers');
-    setExchanges([]);
-    setMention(null);
+    if (isRecording) {
+      setTab('answers');
+      setExchanges([]);
+      setMention(null);
+    } else if (wasRecordingRef.current) {
+      const replies = exchangesRef.current
+        .filter(e => e.status === 'done' && e.answer.trim())
+        .map(e => ({ atSecs: e.atSecs, question: e.mode === 'answer' ? e.question : '', answer: e.answer }));
+      try {
+        sessionStorage.setItem(LAST_REPLIES_KEY, JSON.stringify(replies));
+      } catch (err) {
+        console.warn('Could not keep replies for the meeting report:', err);
+      }
+    }
+    wasRecordingRef.current = isRecording;
   }, [isRecording]);
 
   const update = useCallback((id: string, change: (e: Exchange) => Exchange) => {
@@ -342,7 +356,7 @@ export function LiveAssistPanel({ isRecording, onCollapse }: LiveAssistPanelProp
                       : 'bg-blue-50 text-gray-900'
                   }`}
                 >
-                  {e.answer || (e.status === 'streaming' ? <span className="text-gray-400">Thinking…</span> : null)}
+                  {e.answer || (e.status === 'streaming' ? <span className="text-gray-400">Writing…</span> : null)}
                   {e.status === 'error' && !e.answer && e.note}
                 </div>
                 {(e.source || (e.note && e.status !== 'error')) && (

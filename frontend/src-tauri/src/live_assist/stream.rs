@@ -20,6 +20,8 @@ pub struct BackendRequest {
     /// Give up on this step (and move to the next model in the chain) if no
     /// answer text has arrived by then.
     pub first_token_timeout: Duration,
+    /// Upper bound for the whole answer; long reports raise it.
+    pub total_timeout: Duration,
     url: String,
     api_key: String,
     body: Value,
@@ -139,6 +141,7 @@ pub fn build_request(
         backend,
         model,
         first_token_timeout: first_token_timeout(effort),
+        total_timeout: TOTAL_TIMEOUT,
         url,
         api_key: api_key.trim().to_string(),
         body,
@@ -230,10 +233,9 @@ pub async fn stream_chat(
     let send = client
         .post(&request.url)
         .bearer_auth(&request.api_key)
-        .header("HTTP-Referer", "https://meetily.ai")
-        .header("X-Title", "Meetily Live Assist")
+        .header("X-Title", "MyMeeting Live Assist")
         .json(&request.body)
-        .timeout(TOTAL_TIMEOUT)
+        .timeout(request.total_timeout)
         .send();
     let response = tokio::select! {
         _ = cancel.cancelled() => return Err(cancelled()),
@@ -270,7 +272,7 @@ pub async fn stream_chat(
         let deadline = if outcome.text.is_empty() {
             started + request.first_token_timeout
         } else {
-            started + TOTAL_TIMEOUT
+            started + request.total_timeout
         };
         let emitted_any = !outcome.text.is_empty();
         let fail = |message: String| StreamError { message, emitted_any, cancelled: false };

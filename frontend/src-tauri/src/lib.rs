@@ -467,7 +467,6 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(whisper_engine::parallel_commands::ParallelProcessorState::new())
         .manage(Arc::new(RwLock::new(
@@ -842,6 +841,10 @@ pub fn run() {
             live_assist::commands::live_assist_save_settings,
             live_assist::commands::live_assist_get_brief,
             live_assist::commands::live_assist_save_brief,
+            live_assist::report::live_assist_get_report,
+            live_assist::report::live_assist_generate_report,
+            live_assist::report::live_assist_save_report_html,
+            live_assist::report::live_assist_open_report_folder,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

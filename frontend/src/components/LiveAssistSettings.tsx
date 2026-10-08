@@ -108,8 +108,8 @@ export function LiveAssistSettings() {
       <p className="text-sm text-gray-600">
         Live Assist answers questions during a recording using the full transcript so far. Use the panel on the
         recording screen: press Answer (Alt+R) for a reply to the latest question aimed at you. Your name,
-        agenda and work status go in the Meeting brief on the recording screen. The transcript and brief are
-        sent to the model providers you choose here.
+        agenda and work status go in the Meeting brief on the recording screen. When a meeting ends, the same
+        models write its summary. The transcript and brief are sent to the model providers you choose here.
       </p>
 
       <section className="space-y-3">
@@ -199,7 +199,7 @@ export function LiveAssistSettings() {
           <SecretInput
             value={settings.openrouterApiKey}
             onChange={v => set('openrouterApiKey', v)}
-            placeholder="Leave empty to use the OpenRouter key from Summary settings"
+            placeholder="sk-or-…"
           />
         </div>
         <div className="space-y-1">
