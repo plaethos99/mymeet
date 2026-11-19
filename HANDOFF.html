@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MyMeeting Handoff</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --card: #ffffff; --text: #1c1c1a; --muted: #62625d; --line: #e3e2dc;
+    --accent: #1f5fbf; --accent-soft: #e9f0fb; --ok: #1d7a3e; --ok-soft: #e6f4ea;
+    --warn: #8a5a00; --warn-soft: #fdf3dc; --bad: #a3261d; --bad-soft: #fbe9e7;
+    --code-bg: #f0efea; --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #141413; --card: #1d1d1b; --text: #ecebe6; --muted: #a3a29b; --line: #34332f;
+      --accent: #7aa7ec; --accent-soft: #1e2a3d; --ok: #6cc58a; --ok-soft: #17291d;
+      --warn: #e5b45a; --warn-soft: #2e2615; --bad: #ef8a80; --bad-soft: #321a18; --code-bg: #262623;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #141413; --card: #1d1d1b; --text: #ecebe6; --muted: #a3a29b; --line: #34332f;
+    --accent: #7aa7ec; --accent-soft: #1e2a3d; --ok: #6cc58a; --ok-soft: #17291d;
+    --warn: #e5b45a; --warn-soft: #2e2615; --bad: #ef8a80; --bad-soft: #321a18; --code-bg: #262623;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 32px 16px 64px; }
+  header { margin-bottom: 28px; }
+  h1 { font-size: 28px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); margin: 0; }
+  nav.toc { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 18px 0 0; font-size: 13px; }
+  nav.toc a { color: var(--accent); text-decoration: none; }
+  nav.toc a:hover { text-decoration: underline; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; margin: 0 0 18px; }
+  h2 { font-size: 19px; margin: 0 0 12px; }
+  h3 { font-size: 15px; margin: 18px 0 6px; }
+  p { margin: 8px 0; }
+  ul, ol { margin: 6px 0 6px 0; padding-left: 22px; }
+  li { margin: 3px 0; }
+  code { font-family: var(--mono); font-size: 0.88em; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+  pre { font-family: var(--mono); font-size: 13px; background: var(--code-bg); padding: 12px 14px; border-radius: 8px; overflow-x: auto; margin: 8px 0; line-height: 1.45; }
+  pre code { background: none; padding: 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; margin: 8px 0; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.03em; }
+  .table-scroll { overflow-x: auto; }
+  .tag { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 99px; white-space: nowrap; }
+  .tag.ok { color: var(--ok); background: var(--ok-soft); }
+  .tag.warn { color: var(--warn); background: var(--warn-soft); }
+  .tag.bad { color: var(--bad); background: var(--bad-soft); }
+  .tag.info { color: var(--accent); background: var(--accent-soft); }
+  .callout { border-left: 3px solid var(--accent); background: var(--accent-soft); padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 10px 0; }
+  .callout.warn { border-color: var(--warn); background: var(--warn-soft); }
+  .callout.bad { border-color: var(--bad); background: var(--bad-soft); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+  .stat { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .stat b { display: block; font-size: 13px; color: var(--muted); font-weight: 600; }
+  .stat span { font-size: 15px; }
+  footer { color: var(--muted); font-size: 13px; text-align: center; margin-top: 24px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>MyMeeting: handoff</h1>
+  <p class="sub">State of the project as of 8 October 2026: what was built, where it lives, how to build it, and what comes next.</p>
+  <nav class="toc">
+    <a href="#summary">Summary</a>
+    <a href="#requirements">Requirements</a>
+    <a href="#features">Features</a>
+    <a href="#architecture">Code map</a>
+    <a href="#git">Git state</a>
+    <a href="#build">Build &amp; run</a>
+    <a href="#portable">Portable app</a>
+    <a href="#android">Android</a>
+    <a href="#tunnel">Tunnel</a>
+    <a href="#gotchas">Gotchas</a>
+    <a href="#next">Next steps</a>
+  </nav>
+</header>
+
+<section id="summary">
+  <h2>Summary</h2>
+  <p><b>MyMeeting</b> is a personal fork of the open-source Meetily desktop app (Tauri 2 + Rust + Next.js), renamed and reworked into a cloud-assisted meeting assistant. It records meetings, transcribes them live, answers questions mid-meeting from a meeting brief, and writes a structured summary when the meeting ends.</p>
+  <div class="grid">
+    <div class="stat"><b>Repository</b><span><code>github.com/plaethos99/mymeet</code></span></div>
+    <div class="stat"><b>Local checkout</b><span><code>C:\Users\Admin\Downloads\meetily</code></span></div>
+    <div class="stat"><b>Last pushed commit</b><span><code>8e9e67c</code> Portable mode</span></div>
+    <div class="stat"><b>Working on now</b><span>Android app (built, not yet installed on a phone)</span></div>
+  </div>
+  <div class="callout warn"><b>Uncommitted:</b> the whole Android port (30 changed or new files) is only on this PC. Commit it before anything else; see <a href="#git">Git state</a>.</div>
+</section>
+
+<section id="requirements">
+  <h2>User requirements and decisions</h2>
+  <ul>
+    <li><b>Transcription:</b> Groq Whisper (<code>whisper-large-v3-turbo</code>) in the cloud; local Parakeet/Whisper stays available on desktop. The user chooses local or cloud.</li>
+    <li><b>AI models, in order:</b> 1) Claude Haiku 5.5 via OpenRouter (<code>anthropic/claude-haiku-5.5</code>), 2) GPT-6 Luna via OpenRouter (<code>openai/gpt-6-luna</code>), 3) DeepSeek via its own API (<code>deepseek-flash</code>; <code>deepseek-v4-flash</code> is retired), 4) Qwen 3.5 4B on the PC (desktop only, offline failsafe). OpenRouter routes to the fastest provider.</li>
+    <li><b>Answers only on click:</b> the AI never answers by itself. A name mention only raises an alert; the Answer button (Alt+R) produces the reply. Listening never stops, even while a reply streams; pressing again restarts with the latest speech. Reply history stays visible. Target is about 2 seconds.</li>
+    <li><b>Meeting brief:</b> name, nicknames, role, agenda, work status, notes. Used in every answer.</li>
+    <li><b>Summary only when the meeting ends,</b> in the single Summary view: by agenda item, "For you" section, replies given, Mermaid charts; exportable as Markdown, HTML, and PDF via print.</li>
+    <li><b>Self-contained portable app:</b> nothing in AppData, Music or Documents; everything (including Parakeet and Qwen models) in a <code>data\</code> folder next to the exe. No installs on the user's PC.</li>
+    <li><b>All references to the original repo removed:</b> no updater, no upstream telemetry, upstream docs and CI deleted. The MIT copyright line in <code>LICENSE.md</code> stays (legally required).</li>
+    <li><b>Android before tunnel.</b> Android uses the same UI as desktop, works standalone with its own API keys, records with the phone mic, keeps recording when locked, and is tested on the user's own phone over USB.</li>
+    <li><b>Tunnel (later):</b> Cloudflare quick tunnel bundled (<code>cloudflared.exe</code>, no account). It must serve the <i>same desktop UI</i>, not a separate simple page. Tailscale was dropped because it needs an install.</li>
+  </ul>
+</section>
+
+<section id="features">
+  <h2>Feature status</h2>
+  <div class="table-scroll">
+  <table>
+    <tr><th>Feature</th><th>Status</th><th>Notes</th></tr>
+    <tr><td>Groq cloud transcription</td><td><span class="tag ok">Done</span></td><td>Speech batched into ~10 s pieces (Groq bills 10 s minimum). Retries on 429/5xx. Language and auto-translate supported.</td></tr>
+    <tr><td>Live Assist model chain</td><td><span class="tag ok">Done</span></td><td>Ordered, editable in Settings → Live Assist &amp; Summary. Per-step first-token timeout (6 s with reasoning off). Prompt-cache breakpoint for Anthropic models.</td></tr>
+    <tr><td>Meeting brief, name alert, Answer button</td><td><span class="tag ok">Done</span></td><td>Used in real test meetings. The click bug (recording-controls strip swallowing clicks) is fixed.</td></tr>
+    <tr><td>Answer speed tuning</td><td><span class="tag warn">Partial</span></td><td>Waits only for speech still being spoken (≤0.8 s) and catches up for at most 2.5 s. Measured 1.4 s to first token on Haiku. "Instant mode" (silent pre-drafting) was offered but not built: the user asked for answers only on click.</td></tr>
+    <tr><td>End-of-meeting Summary</td><td><span class="tag ok">Done</span></td><td>Model returns JSON; Rust renders Markdown and Mermaid (pie, timeline, Gantt). Renames auto-named meetings. Worked in the user's test meetings.</td></tr>
+    <tr><td>Rename to MyMeeting</td><td><span class="tag ok">Done</span></td><td>Identifier <code>com.mymeeting.app</code>, binary <code>mymeeting.exe</code>.</td></tr>
+    <tr><td>Upstream cleanup</td><td><span class="tag ok">Done</span></td><td>Updater removed, telemetry is a no-op, Parakeet and ffmpeg come from official sources.</td></tr>
+    <tr><td>Portable desktop app</td><td><span class="tag ok">Done</span></td><td>Built at <code>dist\MyMeeting</code> (3.5 GB including models). Verified that nothing is written outside the folder.</td></tr>
+    <tr><td>Qwen offline failsafe</td><td><span class="tag warn">Built, untested in app</span></td><td>llama-helper runs (ping OK), but no real answer or summary has been generated through the chain yet.</td></tr>
+    <tr><td>Remote access / tunnel</td><td><span class="tag info">Parked</span></td><td>Simple-page version on branch <code>wip/remote-access</code>. It needs redoing to serve the desktop UI.</td></tr>
+    <tr><td>Android app</td><td><span class="tag warn">Release APK built</span></td><td>Signed 29.6 MB release APK at <code>dist\MyMeeting-android.apk</code>. The first debug APK closed instantly on launch (fixed). The fix has not been tried on the phone yet, and the work is not committed.</td></tr>
+  </table>
+  </div>
+</section>
+
+<section id="architecture">
+  <h2>Code map (what was added)</h2>
+  <h3>Rust (<code>frontend/src-tauri/src</code>)</h3>
+  <div class="table-scroll">
+  <table>
+    <tr><th>Path</th><th>Purpose</th></tr>
+    <tr><td><code>audio/transcription/groq_provider.rs</code></td><td>Groq Whisper provider (WAV upload, prompt tail, retries).</td></tr>
+    <tr><td><code>audio/transcription/batcher.rs</code></td><td>Merges VAD segments into batches; flush-on-Answer and in-flight tracking; live-speech flag.</td></tr>
+    <tr><td><code>audio/vad_light.rs</code></td><td>Energy-based speech detector used on phones (Silero/ONNX is desktop-only). Compiled and tested on desktop too.</td></tr>
+    <tr><td><code>live_assist/</code></td><td><code>settings.rs</code> (model chain), <code>brief.rs</code>, <code>mention.rs</code> (fuzzy name alert), <code>prompt.rs</code>, <code>stream.rs</code> (SSE streaming to OpenRouter/DeepSeek), <code>commands.rs</code> (Answer), <code>local.rs</code> (Qwen failsafe), <code>report.rs</code> (Summary).</td></tr>
+    <tr><td><code>paths.rs</code></td><td>Portable mode: <code>data\</code> folder or <code>portable.txt</code> next to the exe redirects all storage. <code>PortablePaths::app_data_dir_portable()</code> and <code>store_path()</code>.</td></tr>
+    <tr><td><code>mobile_recorder.rs</code></td><td>Starts and stops the Android foreground service around recordings; does nothing on desktop.</td></tr>
+    <tr><td><code>tray_mobile.rs</code></td><td>No-op tray for phones.</td></tr>
+    <tr><td><code>analytics/commands.rs</code></td><td>No-op commands only. The PostHog crate was removed.</td></tr>
+  </table>
+  </div>
+  <h3>Frontend (<code>frontend/src</code>)</h3>
+  <ul>
+    <li><code>app/_components/LiveAssistPanel.tsx</code> (Brief and Answers tabs) and <code>MeetingBriefForm.tsx</code></li>
+    <li><code>components/MeetingDetails/MeetingReportView.tsx</code>: the Summary view (Markdown, Mermaid, HTML export, print). It auto-saves an HTML copy.</li>
+    <li><code>components/LiveAssistSettings.tsx</code> (model chain and keys), plus the Groq option in <code>TranscriptSettings.tsx</code></li>
+    <li><code>lib/appStore.ts</code>: settings stores that follow the portable data folder. Always use <code>loadStore()</code>, never <code>Store.load('x.json')</code>.</li>
+    <li><code>lib/platform.ts</code> (<code>isMobileApp()</code>) and <code>components/onboarding/steps/MobileSetupStep.tsx</code></li>
+  </ul>
+  <h3>Android (<code>frontend/src-tauri/gen/android</code>)</h3>
+  <ul>
+    <li><code>RecordingService.kt</code>: microphone foreground service with a "MyMeeting is listening" notification and a partial wake lock.</li>
+    <li><code>RecorderPlugin.kt</code>: Tauri plugin with <code>startService</code> and <code>stopService</code>.</li>
+    <li><code>MainActivity.kt</code>: requests RECORD_AUDIO and POST_NOTIFICATIONS on launch.</li>
+    <li><code>AndroidManifest.xml</code>: permissions and the service declaration. <code>tauri.android.conf.json</code> drops the desktop sidecars.</li>
+    <li><code>buildSrc/.../BuildTask.kt</code>: calls the project's own <code>tauri</code> CLI instead of global pnpm.</li>
+  </ul>
+  <h3>Scripts (<code>scripts/</code>)</h3>
+  <ul>
+    <li><code>package-portable.sh</code>: assembles <code>dist\MyMeeting</code></li>
+    <li><code>migrate-to-portable.py</code>: moves an AppData install into a portable folder</li>
+    <li><code>build-android.sh</code>: builds the APK</li>
+  </ul>
+</section>
+
+<section id="git">
+  <h2>Git state</h2>
+  <ul>
+    <li>Only remote: <code>origin = https://github.com/plaethos99/mymeet.git</code>. The upstream link was removed on purpose. Repo-local identity: <code>plaethos99</code>.</li>
+    <li><code>main</code> pushed up to <code>8e9e67c</code>. Commits since upstream v0.4.1: <code>d3038bf</code> Groq + Live Assist → <code>56cbc09</code> model chain → <code>0d18405</code> brief/alerts/Answer → <code>4144d04</code> rename/cleanup/single Summary → <code>8e9e67c</code> portable + Qwen failsafe.</li>
+    <li><code>wip/remote-access</code> (pushed): parked tunnel work. Its <code>run_ask</code> sink refactor and <code>mention::latest()</code> are reusable.</li>
+  </ul>
+  <div class="callout bad">
+    <b>Uncommitted on <code>main</code> (Android port):</b> Cargo deps (rustls reqwest, ort/silero desktop-only, posthog removed), <code>build.rs</code>, analytics stubs, cfg-gating across <code>lib.rs</code>, <code>audio/</code> and <code>transcription/</code>, the Groq default on mobile in <code>config.rs</code>, <code>vad_light.rs</code>, <code>mobile_recorder.rs</code>, <code>tray_mobile.rs</code>, <code>tauri.android.conf.json</code>, onboarding and transcription UI changes, <code>scripts/build-android.sh</code>, and the whole <code>gen/android</code> project.
+    <br>Before committing, make sure <code>gen/android/app/build/</code>, <code>.gradle/</code> and the <code>jniLibs</code> symlink are ignored. Check <code>gen/android/.gitignore</code>; the debug APK alone is 289 MB.
+  </div>
+</section>
+
+<section id="build">
+  <h2>Build &amp; run</h2>
+  <p>All builds use Git Bash. Environment notes for this PC:</p>
+  <ul>
+    <li><b>libclang:</b> LLVM 23 is installed but too new for whisper-rs-sys's bindgen. Use the private libclang 18 copy: <code>LIBCLANG_PATH=C:\Users\Admin\Downloads\meetily\.tools\libclang18</code> (from the PyPI <code>libclang==18.1.1</code> wheel). Do not set <code>WHISPER_DONT_GENERATE_BINDINGS</code>.</li>
+    <li><b>cmake:</b> only inside VS 18 Build Tools. Set <code>CMAKE</code> to its <code>cmake.exe</code>.</li>
+    <li><b>pnpm:</b> the global pnpm 11 rejects the lockfile. Always use <code>npx --yes pnpm@10</code>. Bun isn't installed; use <code>npx --yes bun@1</code>.</li>
+    <li><b>GPU:</b> build CPU-only (<code>TAURI_GPU_FEATURE=none</code>). Auto-detect picks CUDA, but the GTX 1050 Ti driver (436.30) is too old.</li>
+    <li><b>Locked files:</b> stop the running app before <code>cargo test</code> or <code>cargo build</code>; it holds files in <code>target/</code>.</li>
+    <li><b>Terminal panel:</b> the Claude Code terminal panel fails here (missing shell-integration script). Run long jobs in background Bash.</li>
+  </ul>
+<pre><code># common env (desktop)
+export LIBCLANG_PATH="C:\\Users\\Admin\\Downloads\\meetily\\.tools\\libclang18"
+export CMAKE="C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin\\cmake.exe"
+
+# Rust tests (282 pass). VAD tests need the ONNX DLL path
+cd frontend/src-tauri
+ORT_DYLIB_PATH="$(cygpath -w "$PWD/binaries/onnxruntime/onnxruntime.dll")" cargo test --lib
+
+# Frontend type check and tests (46 pass)
+cd frontend && npx tsc --noEmit -p tsconfig.json && npx --yes bun@1 test tests/
+
+# Desktop dev mode (uses AppData, not portable)
+cd frontend && TAURI_GPU_FEATURE=none npx --yes pnpm@10 run tauri:dev</code></pre>
+  <p>The tauri-build step needs the sidecar <code>binaries/llama-helper-x86_64-pc-windows-msvc.exe</code>. It's gitignored and currently the real build of <code>cargo build -p llama-helper --release</code>. Also present in <code>binaries/</code>: ffmpeg (auto-downloaded), the ONNX Runtime DLLs, and cloudflared 2026.9.3 (SHA-256 <code>f096265e…a7e2</code>, signed by Cloudflare).</p>
+</section>
+
+<section id="portable">
+  <h2>Portable app</h2>
+<pre><code>cargo build -p llama-helper --release            # from repo root, then copy to
+cp target/release/llama-helper.exe frontend/src-tauri/binaries/llama-helper-x86_64-pc-windows-msvc.exe
+cd frontend && npx --yes pnpm@10 tauri build --no-bundle
+cd .. && bash scripts/package-portable.sh        # -> dist/MyMeeting (gitignored)</code></pre>
+  <ul>
+    <li><b>Layout:</b> <code>MyMeeting.exe</code>, <code>llama-helper.exe</code>, <code>ffmpeg.exe</code>, ONNX Runtime and VC++ runtime DLLs, <code>templates\</code>, <code>portable.txt</code>, <code>README.txt</code>, <code>data\</code>.</li>
+    <li><b>The user's real data lives in <code>dist\MyMeeting\data</code>:</b> 5 meetings, recordings, summaries, settings and API keys, plus the Parakeet (640 MB) and Qwen 3.5 4B (2.6 GB) models. Don't delete or overwrite it; repackaging only replaces the program files.</li>
+    <li><b>The current <code>dist</code> exe predates the Android changes</b> (and the tunnel branch). Rebuild after committing the Android work.</li>
+    <li><b>Main window:</b> created in code (<code>"create": false</code> in <code>tauri.conf.json</code>) so WebView2 storage goes to <code>data\webview</code> before anything touches <code>%LOCALAPPDATA%</code>.</li>
+  </ul>
+</section>
+
+<section id="android">
+  <h2>Android</h2>
+  <p><b>Status:</b> a signed release APK builds: <code>dist\MyMeeting-android.apk</code>, 29.6 MB. The UI is built into it, so it works without the PC. Install it by copying it to the phone, or with <code>adb install</code>.</p>
+  <div class="callout warn"><b>Why the first APK crashed and was 289 MB:</b> <code>run()</code> in <code>lib.rs</code> was missing <code>#[cfg_attr(mobile, tauri::mobile_entry_point)]</code>. The library exported no JNI functions, so Android closed the app at once, and the 289 MB was almost all debug info. Fixed. <code>build-android.sh</code> now refuses to package a library without <code>Java_com_mymeeting_app_*</code> exports.</div>
+  <div class="callout warn"><b>Second launch crash (also fixed):</b> oboe (cpal's Android audio backend) links <code>libc++_static</code>, which leaves <code>operator new</code> and the C++ exception runtime undefined. <code>build.rs</code> now links <code>libc++abi</code> on Android. <code>build-android.sh</code> checks every non-weak undefined symbol against the Android 7 (API 24) system-library stubs and stops if one is missing.</div>
+  <ul>
+    <li><b>Signing key:</b> <code>.tools/android/mymeeting-release.jks</code>. Its passwords are in <code>gen/android/keystore.properties</code>. Both are gitignored; <b>back them up</b>. Updates to the installed app must be signed with the same key.</li>
+    <li><b>Release build settings:</b> symbols stripped, thin LTO, ProGuard keeps <code>com.mymeeting.app.**</code> and <code>app.tauri.**</code>.</li>
+    <li><b>Logs:</b> Rust logs and panics go to logcat under the tag <code>MyMeeting</code> (<code>android_logger</code>).</li>
+    <li><b>Storage:</b> portable-folder detection is turned off on phones; data goes to the app's private storage.</li>
+  </ul>
+<pre><code>bash scripts/build-android.sh           # signed release APK -> copy dist/MyMeeting-android.apk
+bash scripts/build-android.sh --debug   # debug APK with symbols
+/d/androidsdk/platform-tools/adb.exe devices -l
+/d/androidsdk/platform-tools/adb.exe install -r dist/MyMeeting-android.apk
+/d/androidsdk/platform-tools/adb.exe logcat | grep -iE "MyMeeting|AndroidRuntime|Tauri|chromium"</code></pre>
+  <p><code>.tools/android-env.sh</code> (gitignored) exports the toolchain paths:</p>
+<pre><code>NDK="D:\\androidsdk\\ndk\\27.3.13750724"
+TC="$NDK\\toolchains\\llvm\\prebuilt\\windows-x86_64\\bin"
+export ANDROID_NDK_HOME="$NDK" NDK_HOME="$NDK" ANDROID_HOME="D:\\androidsdk" JAVA_HOME="C:\\java-21"
+export CC_aarch64_linux_android="$TC\\aarch64-linux-android24-clang.cmd"
+export CXX_aarch64_linux_android="$TC\\aarch64-linux-android24-clang++.cmd"
+export AR_aarch64_linux_android="$TC\\llvm-ar.exe"
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TC\\aarch64-linux-android24-clang.cmd"
+export LIBCLANG_PATH=... CMAKE=...   # same as desktop</code></pre>
+  <h3>How the port works</h3>
+  <ul>
+    <li>Tauri's build script sets <code>cfg(desktop)</code> and <code>cfg(mobile)</code>. Whisper, Parakeet, Silero/ONNX, file import, re-transcription and the tray are <code>#[cfg(desktop)]</code>. Phones get <code>vad_light</code>, <code>tray_mobile</code>, a mic-only device list and Groq-only transcription (the default provider on mobile is <code>groq</code>).</li>
+    <li><code>reqwest</code> uses rustls everywhere, so there's no OpenSSL to cross-compile.</li>
+    <li><b>No audio file on phones:</b> <code>auto_save</code> is forced off because desktop encodes MP4 with ffmpeg.</li>
+    <li><b>Gradle's own <code>rustBuild*</code> task fails here,</b> so <code>build-android.sh</code> lets <code>tauri android build</code> compile and link the Rust library and UI first, then runs Gradle with <code>-x rustBuildArm64Debug</code>.</li>
+  </ul>
+  <h3>Phone layout (done)</h3>
+  <ul>
+    <li><b>Detection:</b> <code>usePhoneLayout()</code> (<code>lib/platform.ts</code>) decides after mount, using the Android user agent. The root layout sets <code>html.phone</code>, and page roots use <code>.h-app</code> (full height minus the 3rem top bar).</li>
+    <li><b>Chrome:</b> a top bar with a menu button (<code>MainContent</code>). The sidebar becomes a slide-out drawer that closes after navigating, with edit and delete always visible.</li>
+    <li><b>Home screen:</b> Transcript / Brief / Answers tabs. <code>LiveAssistPanel variant="phone"</code> stays mounted, so reply history survives tab switches. A name mention or the start of a recording jumps to Answers. The record controls sit in a bottom bar.</li>
+    <li><b>Other screens:</b> Settings has scrolling tabs and Beta is hidden. Meeting details already had a mobile tab view.</li>
+    <li><b>Screen edges:</b> <code>MainActivity.kt</code> pads the app for the status bar, navigation bar, notch and keyboard (Android 15+ forces edge-to-edge).</li>
+    <li><b>Previewing in a browser:</b> serve <code>frontend/out</code> with a stub <code>window.__TAURI_INTERNALS__</code> injected, and set the viewport to mobile (Android user agent).</li>
+  </ul>
+  <h3>Expected first-run issues to check</h3>
+  <ul>
+    <li><b>Missing commands:</b> screens may still call desktop-only commands (<code>whisper_*</code>, <code>parakeet_*</code>, import). Look for "command not found" in logcat and guard them with <code>isMobileApp()</code>.</li>
+    <li><b>Microphone capture</b> via cpal/AAudio, and whether it keeps running with the screen locked (foreground service plus wake lock).</li>
+    <li><b>Answers from the lock screen:</b> the notification has no Answer button yet.</li>
+  </ul>
+</section>
+
+<section id="tunnel">
+  <h2>Tunnel (parked)</h2>
+  <p>Branch <code>wip/remote-access</code> has: an axum server on <code>127.0.0.1</code> with a bearer token (token in the URL <code>#fragment</code>, constant-time compare, 20 failures per minute lockout), a cloudflared quick-tunnel manager, Settings → Remote access with a QR code, and a simple phone page (tested against a mock). The user rejected the simple page: the tunnel must serve the <b>same desktop UI</b>.</p>
+  <p><b>Suggested approach:</b> serve the exported Next.js UI (<code>frontend/out</code>) from the axum server and inject a shim for <code>@tauri-apps/api</code>, so <code>invoke</code> becomes POST <code>/api/invoke/{command}</code> (allow-listed commands only) and <code>listen</code> becomes an SSE stream of app events. Keep the token check.</p>
+</section>
+
+<section id="gotchas">
+  <h2>Gotchas and known limits</h2>
+  <ul>
+    <li><b>Privacy trade-off (accepted by the user):</b> audio goes to Groq and transcript text to OpenRouter (Anthropic/OpenAI) or DeepSeek. Telemetry is gone.</li>
+    <li><b>No speaker labels:</b> Groq Whisper doesn't diarize. Crosstalk handling is prompt-based.</li>
+    <li><b>Name alerts:</b> nicknames of 4 letters or fewer match exactly. A short nickname that is also a common word (e.g. "CC") can cause false alerts.</li>
+    <li><b>Android call audio:</b> Android can't record another app's call audio. The phone app is for in-person meetings, or a call on another device.</li>
+    <li><b>Windows path edits:</b> heredoc-fed Python scripts mangle <code>\\n</code> and backslashes. Write the script to a file and run <code>python -I file.py</code>, or use the Edit tool.</li>
+    <li><b>About screen and icons</b> still use Meetily's logo artwork. Replace them when the user provides a logo.</li>
+    <li><b>Old summary code</b> (<code>SummaryPanel</code>, <code>useSummaryGeneration</code>, <code>useTemplates</code>, <code>SummaryModelSettings</code> and their tests) is unused but not deleted. The user hasn't decided.</li>
+  </ul>
+</section>
+
+<section id="next">
+  <h2>Next steps</h2>
+  <ol>
+    <li><b>Commit and push the Android work</b> to <code>main</code>, after confirming the <code>gen/android</code> ignores. The user hasn't approved this push yet; ask first.</li>
+    <li><b>Install on the user's phone over USB</b> and read logcat. Fix first-run issues: missing commands, permissions, mic capture.</li>
+    <li><b>Check locked-screen recording</b> end to end. Add an Answer action to the notification, and a lock-screen reply view if wanted.</li>
+    <li><b>Rebuild the portable desktop app</b> from the new <code>main</code>; data in <code>dist\MyMeeting\data</code> stays.</li>
+    <li><b>Tunnel:</b> serve the desktop UI over the cloudflared link (see <a href="#tunnel">Tunnel</a>), then phone-to-PC sync.</li>
+    <li><b>Test the Qwen offline failsafe</b> in the app: disable the cloud steps and generate an answer and a summary.</li>
+  </ol>
+</section>
+
+<footer>MyMeeting handoff · generated 8 October 2026</footer>
+</div>
+</body>
+</html>
