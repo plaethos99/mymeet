@@ -18,6 +18,8 @@ concurrency: portable-release
 env:
   CARGO_TERM_COLOR: never
   TAURI_GPU_FEATURE: none
+  # Newer Cargo (seen with 1.100) moves build script output, which breaks ort-sys rc.10.
+  RUSTUP_TOOLCHAIN: 1.98.1
 
 defaults:
   run:
@@ -37,6 +39,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Install the pinned Rust version
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+          rustc --version
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
