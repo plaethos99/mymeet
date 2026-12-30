@@ -86,7 +86,20 @@ jobs:
           export ORT_DYLIB_PATH="$(cygpath -w "$GITHUB_WORKSPACE/frontend/src-tauri/binaries/onnxruntime/onnxruntime.dll")"
           export TINYASR_TEST_WAV="$(cygpath -w "$RUNNER_TEMP/speech.wav")"
           export TINYASR_TEST_TEXT="two bugs in the database migration yesterday"
-          cargo test --release -p mymeeting --lib --features tauri/custom-protocol
+          if cargo test --release -p mymeeting --lib --features tauri/custom-protocol; then exit 0; fi
+
+          # A crash hides which test caused it, so run each one alone and name it.
+          exe="$(ls -t "$GITHUB_WORKSPACE"/target/release/deps/app_lib-*.exe | head -1)"
+          cd frontend/src-tauri
+          "$exe" --list 2>/dev/null | tr -d '\r' | sed -n 's/: test$//p' > "$RUNNER_TEMP/tests.txt"
+          echo "Running $(wc -l < "$RUNNER_TEMP/tests.txt") tests one at a time"
+          while read -r t; do
+            "$exe" --exact "$t" > "$RUNNER_TEMP/one.log" 2>&1 < /dev/null && continue
+            echo "::error::$t failed when run alone"; tail -25 "$RUNNER_TEMP/one.log"
+          done < "$RUNNER_TEMP/tests.txt"
+          echo "Whole suite on a single thread:"
+          "$exe" --test-threads=1 --no-capture 2>&1 < /dev/null | tail -40
+          exit 1
 
       - name: Assemble the portable folder
         run: |
