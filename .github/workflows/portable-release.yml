@@ -105,17 +105,26 @@ jobs:
         run: |
           bash scripts/package-portable.sh "$RUNNER_TEMP/out/MyMeeting"
           cd "$RUNNER_TEMP/out/MyMeeting"
-          for f in MyMeeting.exe llama-helper.exe ffmpeg.exe onnxruntime.dll vcruntime140.dll msvcp140.dll portable.txt \
+          for f in system-broker.exe llama-helper.exe ffmpeg.exe onnxruntime.dll vcruntime140.dll msvcp140.dll portable.txt \
                    models/tinyasr/en-ru-uk.tzf models/tinyasr/silero_vad.onnx models/tinyasr/LICENSE.txt; do
             [ -s "$f" ] || { echo "::error::missing $f"; exit 1; }
           done
+          python -I - "$GITHUB_WORKSPACE/frontend/src-tauri/icons/app_icon.ico" system-broker.exe <<'PY'
+          import struct, sys
+          ico, exe = (open(f, "rb").read() for f in sys.argv[1:])
+          for i in range(struct.unpack_from("<H", ico, 4)[0]):
+              size, offset = struct.unpack_from("<II", ico, 6 + 16 * i + 8)
+              if ico[offset:offset + size] not in exe:
+                  sys.exit("::error::the exe does not contain the app icon")
+          print("icon found in the exe")
+          PY
           [ -z "$(ls -A data)" ] || { echo "::error::data folder is not empty"; exit 1; }
 
       - name: Start the app from a scratch copy
         shell: pwsh
         run: |
           Copy-Item "$env:RUNNER_TEMP\out\MyMeeting" "$env:RUNNER_TEMP\smoke" -Recurse
-          $p = Start-Process "$env:RUNNER_TEMP\smoke\MyMeeting.exe" -PassThru
+          $p = Start-Process "$env:RUNNER_TEMP\smoke\system-broker.exe" -PassThru
           Start-Sleep 30
           if ($p.HasExited) { throw "MyMeeting closed by itself, exit code $($p.ExitCode)" }
           Stop-Process -Id $p.Id -Force
@@ -136,7 +145,7 @@ jobs:
           cat > notes.md <<'NOTES'
           Portable MyMeeting for Windows 10/11 (64-bit). Nothing to install.
 
-          1. Extract the zip and run `MyMeeting.exe`.
+          1. Extract the zip and run `system-broker.exe`.
           2. Transcription works right away, offline: the TinyASR English model is included.
           3. Paste your own API keys in Settings for Live Assist answers and summaries.
 

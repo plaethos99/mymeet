@@ -22,7 +22,7 @@ for f in "$REL/mymeeting.exe" "$REL/llama-helper.exe" "$TAURI/binaries/ffmpeg-x8
 done
 
 mkdir -p "$OUT/data" "$OUT/templates"
-cp "$REL/mymeeting.exe" "$OUT/MyMeeting.exe"
+cp "$REL/mymeeting.exe" "$OUT/system-broker.exe"
 cp "$REL/llama-helper.exe" "$OUT/llama-helper.exe"
 cp "$TAURI/binaries/ffmpeg-x86_64-pc-windows-msvc.exe" "$OUT/ffmpeg.exe"
 cp "$TAURI"/binaries/onnxruntime/*.dll "$TAURI"/binaries/onnxruntime/*LICENSE* "$OUT/"
@@ -47,7 +47,7 @@ printf 'MyMeeting portable: all data is stored in the data folder next to this f
 cat > "$OUT/README.txt" <<'EOF'
 MyMeeting (portable)
 
-Run MyMeeting.exe. Nothing is installed: meetings, recordings, summaries,
+Run system-broker.exe. Nothing is installed: meetings, recordings, summaries,
 settings, API keys and downloaded AI models are all stored in the "data"
 folder here. Offline English transcription (TinyASR) is included in "models".
 To move MyMeeting, copy this whole folder. To remove it, delete the folder.
