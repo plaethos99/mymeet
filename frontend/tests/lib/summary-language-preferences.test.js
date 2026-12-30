@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
 const invokeMock = mock(async () => null);
 
@@ -48,6 +48,11 @@ function installFailingLocalStorage() {
 
 describe("summary language local fallback", () => {
   let storageValues;
+
+  // Other test files render without a browser; a leftover window breaks them.
+  afterAll(() => {
+    delete globalThis.window;
+  });
 
   beforeEach(() => {
     invokeMock.mockReset();
