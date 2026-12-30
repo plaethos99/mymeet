@@ -20,7 +20,7 @@ export function About() {
         },
         {
             title: 'Local or cloud',
-            text: 'Transcribe on your PC with Parakeet or Whisper, or in the cloud with Groq.',
+            text: 'Transcribe on your PC with TinyASR, Parakeet or Whisper, or in the cloud with Groq.',
         },
         {
             title: 'Your choice of models',

@@ -9,6 +9,11 @@ interface ProviderCommands {
 }
 
 const PROVIDER_COMMANDS: Record<string, ProviderCommands> = {
+  tinyasr: {
+    initialize: 'tinyasr_init',
+    hasAvailableModels: 'tinyasr_has_available_models',
+    getAvailableModels: 'tinyasr_get_available_models',
+  },
   localWhisper: {
     initialize: 'whisper_init',
     hasAvailableModels: 'whisper_has_available_models',
@@ -23,6 +28,12 @@ const PROVIDER_COMMANDS: Record<string, ProviderCommands> = {
 
 /** Cloud providers have no local model; they are ready once an API key is saved. */
 const CLOUD_PROVIDERS = new Set(['groq']);
+
+const LOCAL_PROVIDERS = new Set(Object.keys(PROVIDER_COMMANDS));
+
+export function isLocalProvider(provider: string): boolean {
+  return LOCAL_PROVIDERS.has(provider);
+}
 
 export function isCloudProvider(provider: string): boolean {
   return CLOUD_PROVIDERS.has(provider);

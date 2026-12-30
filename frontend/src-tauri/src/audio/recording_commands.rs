@@ -846,6 +846,7 @@ pub async fn stop_recording<R: Runtime>(
     };
 
     match config.as_deref() {
+        Some(crate::tiny_asr::PROVIDER) => crate::tiny_asr::unload(),
         Some("parakeet") => {
             info!("🦜 Unloading Parakeet model...");
             let engine_clone = {

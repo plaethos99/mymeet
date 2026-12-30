@@ -8,10 +8,11 @@ import { Eye, EyeOff, Lock, Unlock } from 'lucide-react';
 import { toast } from 'sonner';
 import { ModelManager } from './WhisperModelManager';
 import { ParakeetModelManager } from './ParakeetModelManager';
+import { isLocalProvider } from '@/lib/transcription-model-readiness';
 
 
 export interface TranscriptModelProps {
-    provider: 'localWhisper' | 'parakeet' | 'deepgram' | 'elevenLabs' | 'groq' | 'openai';
+    provider: 'tinyasr' | 'localWhisper' | 'parakeet' | 'deepgram' | 'elevenLabs' | 'groq' | 'openai';
     model: string;
     apiKey?: string | null;
 }
@@ -35,7 +36,7 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
     }, [transcriptModelConfig.provider]);
 
     useEffect(() => {
-        if (transcriptModelConfig.provider === 'localWhisper' || transcriptModelConfig.provider === 'parakeet') {
+        if (isLocalProvider(transcriptModelConfig.provider)) {
             setApiKey(null);
         }
     }, [transcriptModelConfig.provider]);
@@ -52,6 +53,7 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
         }
     };
     const modelOptions = {
+        tinyasr: [], // One model, included with the app
         localWhisper: [], // Model selection handled by ModelManager component
         parakeet: [], // Model selection handled by ParakeetModelManager component
         deepgram: ['nova-2-phonecall'],
@@ -88,6 +90,36 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
             toast.error('Could not save Groq settings', { description: String(err) });
         } finally {
             setIsSavingCloud(false);
+        }
+    };
+
+    const [tinyAsrAvailable, setTinyAsrAvailable] = useState<boolean | null>(null);
+    const [isSavingTinyAsr, setIsSavingTinyAsr] = useState(false);
+
+    useEffect(() => {
+        if (uiProvider !== 'tinyasr') return;
+        invoke<boolean>('tinyasr_has_available_models')
+            .then(setTinyAsrAvailable)
+            .catch((err) => {
+                console.error('Could not check the TinyASR model:', err);
+                setTinyAsrAvailable(false);
+            });
+    }, [uiProvider]);
+
+    const saveTinyAsrConfig = async () => {
+        setIsSavingTinyAsr(true);
+        try {
+            await invoke('api_save_transcript_config', { provider: 'tinyasr', model: 'tinyasr-en', apiKey: null });
+            setTranscriptModelConfig({ provider: 'tinyasr', model: 'tinyasr-en', apiKey: null });
+            toast.success('TinyASR transcription enabled', {
+                description: 'New recordings are transcribed on this PC.',
+            });
+            onModelSelect?.();
+        } catch (err) {
+            console.error('Failed to save TinyASR transcription config:', err);
+            toast.error('Could not save TinyASR settings', { description: String(err) });
+        } finally {
+            setIsSavingTinyAsr(false);
         }
     };
 
@@ -143,7 +175,7 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                                 onValueChange={(value) => {
                                     const provider = value as TranscriptModelProps['provider'];
                                     setUiProvider(provider);
-                                    if (provider !== 'localWhisper' && provider !== 'parakeet') {
+                                    if (!isLocalProvider(provider)) {
                                         fetchApiKey(provider);
                                     }
                                 }}
@@ -152,7 +184,8 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                                     <SelectValue placeholder="Select provider" />
                                 </SelectTrigger>
                                 <SelectContent>
-                                    <SelectItem value="parakeet">⚡ Parakeet (Recommended - Real-time / Accurate)</SelectItem>
+                                    <SelectItem value="tinyasr">⚡ TinyASR (Included - Offline / English)</SelectItem>
+                                    <SelectItem value="parakeet">⚡ Parakeet (670 MB download - Accurate)</SelectItem>
                                     <SelectItem value="localWhisper">🏠 Local Whisper (High Accuracy)</SelectItem>
                                     <SelectItem value="groq">☁️ Groq Whisper (Cloud - Fast)</SelectItem>
                                     {/* <SelectItem value="deepgram">☁️ Deepgram (Backup)</SelectItem>
@@ -161,7 +194,7 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                                 </SelectContent>
                             </Select>
 
-                            {uiProvider !== 'localWhisper' && uiProvider !== 'parakeet' && (
+                            {!isLocalProvider(uiProvider) && (
                                 <Select
                                     value={uiProvider === 'groq' ? groqModel : transcriptModelConfig.model}
                                     onValueChange={(value) => {
@@ -187,6 +220,26 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
 
                         </div>
                     </div>
+
+                    {uiProvider === 'tinyasr' && (
+                        <div className="mx-1 space-y-3">
+                            <p className="text-xs text-gray-500">
+                                Runs on this PC and comes with MyMeeting, so there is nothing to download and no
+                                audio leaves the computer. Transcribes English.
+                                {transcriptModelConfig.provider === 'tinyasr' && ' TinyASR is the active transcription provider.'}
+                            </p>
+                            {tinyAsrAvailable === false && (
+                                <p className="text-xs text-red-600">
+                                    The TinyASR model files are missing. Extract the MyMeeting folder again, or choose another model.
+                                </p>
+                            )}
+                            {transcriptModelConfig.provider !== 'tinyasr' && (
+                                <Button type="button" onClick={saveTinyAsrConfig} disabled={isSavingTinyAsr || !tinyAsrAvailable}>
+                                    {isSavingTinyAsr ? 'Saving…' : 'Use TinyASR for transcription'}
+                                </Button>
+                            )}
+                        </div>
+                    )}
 
                     {uiProvider === 'localWhisper' && (
                         <div className="mt-6">

@@ -1,0 +1,150 @@
+name: Portable release
+
+# Builds the portable Windows app and attaches it to a DRAFT release, which only
+# people with write access can see until it is published by hand.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag
+        required: true
+        default: v0.4.1-portable
+
+permissions:
+  contents: write
+
+concurrency: portable-release
+
+env:
+  CARGO_TERM_COLOR: never
+  TAURI_GPU_FEATURE: none
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - working-directory: frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec tsc --noEmit -p .
+          npx --yes bun@1 test tests
+
+  portable:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - name: Keep Unix line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      - name: Set up libclang 18 and a CPU-independent build
+        run: |
+          pip install --disable-pip-version-check --target "$RUNNER_TEMP/libclang" libclang==18.1.1
+          echo "LIBCLANG_PATH=$(cygpath -w "$RUNNER_TEMP/libclang/clang/native")" >> "$GITHUB_ENV"
+          echo "CMAKE_PROJECT_INCLUDE=$(cygpath -m "$GITHUB_WORKSPACE/scripts/ci/portable-cpu.cmake")" >> "$GITHUB_ENV"
+
+      - name: Download the TinyASR model
+        run: bash scripts/fetch-tinyasr.sh
+
+      - name: Build the offline answer helper
+        run: |
+          cargo build -p llama-helper --release
+          mkdir -p frontend/src-tauri/binaries
+          cp target/release/llama-helper.exe frontend/src-tauri/binaries/llama-helper-x86_64-pc-windows-msvc.exe
+
+      - name: Build MyMeeting
+        working-directory: frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm tauri build --no-bundle
+
+      - name: Check the build runs on CPUs without AVX-512
+        run: |
+          grep -rh "^GGML_NATIVE:\|^GGML_AVX512:\|^GGML_AVX2:" target/release/build/*/out/build/CMakeCache.txt
+          if grep -rhE "^GGML_(NATIVE|AVX512):BOOL=(ON|1)" target/release/build/*/out/build/CMakeCache.txt; then
+            echo "::error::A native library was tuned to the build server's CPU"; exit 1
+          fi
+          if grep -rlE "AdvancedVectorExtensions512|/arch:AVX512" target/release/build --include=*.vcxproj; then
+            echo "::error::AVX-512 is enabled in a native library"; exit 1
+          fi
+
+      - name: Rust tests, with real speech through TinyASR
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci/make-test-speech.ps1 \
+            -Out "$(cygpath -w "$RUNNER_TEMP/speech.wav")" \
+            -Text "Good morning everyone. We found two bugs in the database migration yesterday, and they should be fixed before Friday."
+          export ORT_DYLIB_PATH="$(cygpath -w "$GITHUB_WORKSPACE/frontend/src-tauri/binaries/onnxruntime/onnxruntime.dll")"
+          export TINYASR_TEST_WAV="$(cygpath -w "$RUNNER_TEMP/speech.wav")"
+          export TINYASR_TEST_TEXT="two bugs in the database migration yesterday"
+          cargo test --release -p mymeeting --lib --features tauri/custom-protocol
+
+      - name: Assemble the portable folder
+        run: |
+          bash scripts/package-portable.sh "$RUNNER_TEMP/out/MyMeeting"
+          cd "$RUNNER_TEMP/out/MyMeeting"
+          for f in MyMeeting.exe llama-helper.exe ffmpeg.exe onnxruntime.dll vcruntime140.dll msvcp140.dll portable.txt \
+                   models/tinyasr/en-ru-uk.tzf models/tinyasr/silero_vad.onnx models/tinyasr/LICENSE.txt; do
+            [ -s "$f" ] || { echo "::error::missing $f"; exit 1; }
+          done
+          [ -z "$(ls -A data)" ] || { echo "::error::data folder is not empty"; exit 1; }
+
+      - name: Start the app from a scratch copy
+        shell: pwsh
+        run: |
+          Copy-Item "$env:RUNNER_TEMP\out\MyMeeting" "$env:RUNNER_TEMP\smoke" -Recurse
+          $p = Start-Process "$env:RUNNER_TEMP\smoke\MyMeeting.exe" -PassThru
+          Start-Sleep 30
+          if ($p.HasExited) { throw "MyMeeting closed by itself, exit code $($p.ExitCode)" }
+          Stop-Process -Id $p.Id -Force
+          Get-ChildItem "$env:RUNNER_TEMP\smoke\data" | Select-Object Name, Length
+          if (-not (Get-ChildItem "$env:RUNNER_TEMP\smoke\data")) { throw "Nothing was written to the portable data folder" }
+          if (Test-Path "$env:APPDATA\com.mymeeting.app") { throw "The portable app wrote to AppData" }
+
+      - name: Zip and upload to a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          cd "$RUNNER_TEMP/out"
+          zip="MyMeeting-$TAG-windows-x64.zip"
+          7z a -tzip -mx=7 "$zip" MyMeeting > /dev/null
+          sha256sum "$zip" | tee "$zip.sha256"
+          7z l "$zip"
+          cat > notes.md <<'NOTES'
+          Portable MyMeeting for Windows 10/11 (64-bit). Nothing to install.
+
+          1. Extract the zip and run `MyMeeting.exe`.
+          2. Transcription works right away, offline: the TinyASR English model is included.
+          3. Paste your own API keys in Settings for Live Assist answers and summaries.
+
+          Everything the app saves stays in the `data` folder next to it. The program is not code-signed, so Windows may show a SmartScreen warning.
+          NOTES
+          sed -i 's/^          //' notes.md
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" "$zip" "$zip.sha256" -R "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" "$zip" "$zip.sha256" -R "$GITHUB_REPOSITORY" --draft \
+              --target "$GITHUB_SHA" --title "MyMeeting $TAG" --notes-file notes.md
+          fi

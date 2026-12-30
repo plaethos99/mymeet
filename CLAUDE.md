@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**MyMeeting** is a meeting assistant that captures and transcribes meetings, answers questions mid-meeting (Live Assist: meeting brief, name alerts, Answer button), and writes an end-of-meeting summary. Transcription runs locally (Parakeet/Whisper) or in the cloud (Groq); answers and summaries use an ordered model chain (Claude Haiku 5.5 → GPT-6 Luna via OpenRouter → DeepSeek direct). The app is the Tauri desktop app with a Rust core.
+**MyMeeting** is a meeting assistant that captures and transcribes meetings, answers questions mid-meeting (Live Assist: meeting brief, name alerts, Answer button), and writes an end-of-meeting summary. Transcription runs locally (TinyASR, bundled English model in `models/tinyasr`, vendored in `vendor/tinyasr`; or Parakeet/Whisper) or in the cloud (Groq); answers and summaries use an ordered model chain (Claude Haiku 5.5 → GPT-6 Luna via OpenRouter → DeepSeek direct). The app is the Tauri desktop app with a Rust core.
 
 1. **Frontend**: Tauri-based desktop application (Rust + Next.js + TypeScript)
 2. **Rust Backend**: Tauri commands, audio capture, transcription, storage, Live Assist (`src/live_assist/`) and summaries

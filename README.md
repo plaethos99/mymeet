@@ -4,7 +4,7 @@ A desktop meeting assistant for Windows (Tauri + Rust + Next.js). It records you
 
 ## Features
 
-- **Live transcript.** Microphone and computer audio together, transcribed on your PC (Parakeet or Whisper) or in the cloud (Groq Whisper).
+- **Live transcript.** Microphone and computer audio together, transcribed on your PC (TinyASR, Parakeet or Whisper) or in the cloud (Groq Whisper).
 - **Meeting brief.** Your name, agenda, what you're working on and how far along it is. Every answer uses it.
 - **Name alert.** A sound and a highlight when someone says your name. Nothing is generated until you ask.
 - **Answer button (Alt+R).** A reply to the latest question aimed at you, written from the conversation and your brief. Listening never stops; press again to answer the newest point.
@@ -29,7 +29,7 @@ npx pnpm@10 run tauri:dev
 
 ## Setup in the app
 
-1. **Settings → Transcription:** choose Parakeet (offline) or Groq Whisper (paste your Groq key).
+1. **Settings → Transcription:** TinyASR (offline, English) is included and on by default. You can switch to Parakeet or Whisper (offline, downloaded on request) or Groq Whisper (paste your Groq key).
 2. **Settings → Live Assist & Summary:** paste your OpenRouter and DeepSeek keys and set the model order.
 3. **Home screen → Brief:** fill in your name, agenda and status before the meeting.
 

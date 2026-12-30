@@ -4,6 +4,7 @@ import {
   getProviderCommands,
   hasDownloadingModel,
   isCloudProvider,
+  isLocalProvider,
 } from '../../src/lib/transcription-model-readiness';
 
 describe('transcription model readiness', () => {
@@ -21,6 +22,17 @@ describe('transcription model readiness', () => {
       hasAvailableModels: 'parakeet_has_available_models',
       getAvailableModels: 'parakeet_get_available_models',
     });
+  });
+
+  test('uses TinyASR commands when TinyASR is the configured provider', () => {
+    expect(getProviderCommands('tinyasr')).toEqual({
+      initialize: 'tinyasr_init',
+      hasAvailableModels: 'tinyasr_has_available_models',
+      getAvailableModels: 'tinyasr_get_available_models',
+    });
+    expect(isLocalProvider('tinyasr')).toBeTrue();
+    expect(isCloudProvider('tinyasr')).toBeFalse();
+    expect(isLocalProvider('groq')).toBeFalse();
   });
 
   test('does not silently treat an unsupported provider as Parakeet', () => {

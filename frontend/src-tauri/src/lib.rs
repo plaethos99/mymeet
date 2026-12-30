@@ -53,6 +53,7 @@ pub mod parakeet_engine;
 pub mod paths;
 pub mod state;
 pub mod summary;
+pub mod tiny_asr;
 pub mod tray;
 pub mod utils;
 pub mod whisper_engine;
@@ -677,6 +678,10 @@ pub fn run() {
             whisper_engine::commands::whisper_download_model,
             whisper_engine::commands::whisper_cancel_download,
             whisper_engine::commands::whisper_delete_corrupted_model,
+            // TinyASR engine commands
+            tiny_asr::tinyasr_init,
+            tiny_asr::tinyasr_has_available_models,
+            tiny_asr::tinyasr_get_available_models,
             // Parakeet engine commands
             parakeet_engine::commands::parakeet_init,
             parakeet_engine::commands::parakeet_get_available_models,

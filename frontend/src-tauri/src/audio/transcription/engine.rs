@@ -59,6 +59,15 @@ impl TranscriptionEngine {
 // MODEL VALIDATION AND INITIALIZATION
 // ============================================================================
 
+fn default_config() -> crate::api::api::TranscriptConfig {
+    let (provider, model) = crate::tiny_asr::default_transcript_config();
+    crate::api::api::TranscriptConfig {
+        provider: provider.to_string(),
+        model: model.to_string(),
+        api_key: None,
+    }
+}
+
 /// Validate that transcription models (Whisper or Parakeet) are ready before starting recording
 pub async fn validate_transcription_model_ready<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
     // Check transcript configuration to determine which engine to validate
@@ -77,20 +86,12 @@ pub async fn validate_transcription_model_ready<R: Runtime>(app: &AppHandle<R>) 
             config
         }
         Ok(None) => {
-            info!("📝 No transcript config found, defaulting to parakeet");
-            crate::api::api::TranscriptConfig {
-                provider: "parakeet".to_string(),
-                model: crate::config::DEFAULT_PARAKEET_MODEL.to_string(),
-                api_key: None,
-            }
+            info!("📝 No transcript config found, using the default engine");
+            default_config()
         }
         Err(e) => {
-            warn!("⚠️ Failed to get transcript config: {}, defaulting to parakeet", e);
-            crate::api::api::TranscriptConfig {
-                provider: "parakeet".to_string(),
-                model: crate::config::DEFAULT_PARAKEET_MODEL.to_string(),
-                api_key: None,
-            }
+            warn!("⚠️ Failed to get transcript config: {}, using the default engine", e);
+            default_config()
         }
     };
 
@@ -143,6 +144,11 @@ pub async fn validate_transcription_model_ready<R: Runtime>(app: &AppHandle<R>) 
                 }
             }
         }
+        crate::tiny_asr::PROVIDER => {
+            info!("🔍 Validating TinyASR model...");
+            // Loading now means the first words are not delayed.
+            crate::tiny_asr::load().await.map_err(|e| e.to_string())
+        }
         "groq" => {
             info!("🔍 Validating Groq transcription settings...");
             super::groq_provider::GroqProvider::new(
@@ -154,7 +160,7 @@ pub async fn validate_transcription_model_ready<R: Runtime>(app: &AppHandle<R>) 
         other => {
             warn!("❌ Unsupported transcription provider for recording: {}", other);
             Err(format!(
-                "Provider '{}' is not supported for recording. Please select 'parakeet', 'localWhisper' or 'groq'.",
+                "Provider '{}' is not supported for recording. Please select 'tinyasr', 'parakeet', 'localWhisper' or 'groq'.",
                 other
             ))
         }
@@ -181,20 +187,12 @@ pub async fn get_or_init_transcription_engine<R: Runtime>(
             config
         }
         Ok(None) => {
-            info!("📝 No transcript config found, defaulting to parakeet");
-            crate::api::api::TranscriptConfig {
-                provider: "parakeet".to_string(),
-                model: crate::config::DEFAULT_PARAKEET_MODEL.to_string(),
-                api_key: None,
-            }
+            info!("📝 No transcript config found, using the default engine");
+            default_config()
         }
         Err(e) => {
-            warn!("⚠️ Failed to get transcript config: {}, defaulting to parakeet", e);
-            crate::api::api::TranscriptConfig {
-                provider: "parakeet".to_string(),
-                model: crate::config::DEFAULT_PARAKEET_MODEL.to_string(),
-                api_key: None,
-            }
+            warn!("⚠️ Failed to get transcript config: {}, using the default engine", e);
+            default_config()
         }
     };
 
@@ -227,6 +225,11 @@ pub async fn get_or_init_transcription_engine<R: Runtime>(
                     Err("Parakeet engine not initialized. This should not happen after validation.".to_string())
                 }
             }
+        }
+        crate::tiny_asr::PROVIDER => {
+            info!("Initializing TinyASR transcription engine");
+            crate::tiny_asr::load().await.map_err(|e| e.to_string())?;
+            Ok(TranscriptionEngine::Provider(Arc::new(super::tinyasr_provider::TinyAsrProvider)))
         }
         "groq" => {
             info!("☁️ Initializing Groq Whisper transcription (model: {})", config.model);

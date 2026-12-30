@@ -8,7 +8,7 @@ export interface RawModelInfo {
 }
 
 export interface ModelOption {
-  provider: 'whisper' | 'parakeet';
+  provider: 'tinyasr' | 'whisper' | 'parakeet';
   name: string;
   displayName: string;
   size_mb: number;
@@ -20,7 +20,7 @@ interface TranscriptModelConfig {
 }
 
 /**
- * Custom hook for fetching and managing transcription models (Whisper and Parakeet).
+ * Custom hook for fetching and managing transcription models (TinyASR, Whisper and Parakeet).
  *
  * This hook centralizes the model fetching logic that was previously duplicated
  * in ImportAudioDialog and RetranscribeDialog components.
@@ -44,6 +44,21 @@ export function useTranscriptionModels(transcriptModelConfig: TranscriptModelCon
   const fetchModels = useCallback(async () => {
     setLoadingModels(true);
     const allModels: ModelOption[] = [];
+
+    // TinyASR (included with the app)
+    try {
+      const tinyAsrModels = await invoke<RawModelInfo[]>('tinyasr_get_available_models');
+      allModels.push(...tinyAsrModels
+        .filter((m) => m.status === 'Available')
+        .map((m) => ({
+          provider: 'tinyasr' as const,
+          name: m.name,
+          displayName: '⚡ TinyASR (English)',
+          size_mb: m.size_mb,
+        })));
+    } catch (err) {
+      console.error('Failed to fetch TinyASR models:', err);
+    }
 
     // Fetch Whisper models
     try {
@@ -88,6 +103,7 @@ export function useTranscriptionModels(transcriptModelConfig: TranscriptModelCon
     const configuredMatch = allModels.find(
       (m) =>
         (configuredProvider === 'localWhisper' && m.provider === 'whisper' && m.name === configuredModel) ||
+        (configuredProvider === 'tinyasr' && m.provider === 'tinyasr') ||
         (configuredProvider === 'parakeet' && m.provider === 'parakeet' && m.name === configuredModel)
     );
 

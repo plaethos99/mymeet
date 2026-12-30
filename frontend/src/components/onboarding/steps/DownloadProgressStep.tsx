@@ -37,6 +37,8 @@ export function DownloadProgressStep() {
   } = useOnboarding();
 
   const [isMac, setIsMac] = useState(false);
+  // TinyASR ships with the app, so there is no speech model to download
+  const [speechIncluded, setSpeechIncluded] = useState(false);
 
   const [parakeetState, setParakeetState] = useState<DownloadState>({
     status: parakeetDownloaded ? 'completed' : 'waiting',
@@ -170,14 +172,25 @@ export function DownloadProgressStep() {
     if (parakeetDownloadStartedRef.current) return;
     parakeetDownloadStartedRef.current = true;
 
-    if (!parakeetDownloaded) {
-      setParakeetState((prev) => ({ ...prev, status: 'downloading' }));
-    }
+    const prepareSpeechModel = async () => {
+      const included = await invoke<boolean>('tinyasr_has_available_models').catch((error) => {
+        console.warn('[DownloadProgressStep] Could not check TinyASR:', error);
+        return false;
+      });
+      if (included) {
+        setSpeechIncluded(true);
+        setParakeetState({ status: 'completed', progress: 100, downloadedMb: 39, totalMb: 39, speedMbps: 0 });
+        setParakeetDownloaded(true);
+        return;
+      }
 
-    startBackgroundDownloads({
-      includeParakeet: true,
-      includeSummary: false,
-    }).catch((error) => {
+      if (!parakeetDownloaded) {
+        setParakeetState((prev) => ({ ...prev, status: 'downloading' }));
+      }
+      await startBackgroundDownloads({ includeParakeet: true, includeSummary: false });
+    };
+
+    prepareSpeechModel().catch((error) => {
       console.error('Failed to start Parakeet download:', error);
       if (!parakeetDownloaded) {
         setParakeetState((prev) => ({ ...prev, status: 'error', error: String(error) }));
@@ -339,7 +352,7 @@ export function DownloadProgressStep() {
 
   const handleContinue = async () => {
     // Verify actual model availability (catches state drift)
-    try {
+    if (!speechIncluded) try {
       await invoke('parakeet_init');
       const actuallyAvailable = await invoke<boolean>('parakeet_has_available_models');
 
@@ -371,7 +384,9 @@ export function DownloadProgressStep() {
     // Show toast if downloads still in progress
     if (!downloadsComplete) {
       toast.info('Downloads will continue in the background', {
-        description: 'You can start using the app. Recording will be available once speech recognition is ready.',
+        description: speechIncluded
+          ? 'You can start recording now.'
+          : 'You can start using the app. Recording will be available once speech recognition is ready.',
         duration: 5000,
       });
     }
@@ -491,7 +506,9 @@ export function DownloadProgressStep() {
   return (
     <OnboardingContainer
       title="Getting things ready"
-      description="You can start using MyMeeting after downloading the Transcription Engine."
+      description={speechIncluded
+        ? 'Speech recognition is included, so you can continue now.'
+        : 'You can start using MyMeeting after downloading the Transcription Engine.'}
       step={3}
       totalSteps={isMac ? 4 : 3}
     >
@@ -502,7 +519,7 @@ export function DownloadProgressStep() {
             'Transcription Engine',
             <Mic className="w-5 h-5 text-gray-600" />,
             parakeetState,
-            '~670 MB'
+            speechIncluded ? 'TinyASR, included' : '~670 MB'
           )}
 
           {renderDownloadCard(

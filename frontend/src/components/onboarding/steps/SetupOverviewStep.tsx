@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import { Info } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { OnboardingContainer } from '../OnboardingContainer';
@@ -13,6 +14,13 @@ import {
 export function SetupOverviewStep() {
   const { goNext } = useOnboarding();
   const [isMac, setIsMac] = useState(false);
+  const [speechIncluded, setSpeechIncluded] = useState(false);
+
+  useEffect(() => {
+    invoke<boolean>('tinyasr_has_available_models')
+      .then(setSpeechIncluded)
+      .catch((error) => console.warn('[SetupOverviewStep] Could not check TinyASR:', error));
+  }, []);
 
   useEffect(() => {
     const checkPlatform = async () => {
@@ -30,7 +38,7 @@ export function SetupOverviewStep() {
     {
       number: 1,
       type: 'transcription',
-      title: 'Download Transcription Engine',
+      title: speechIncluded ? 'Transcription Engine (included)' : 'Download Transcription Engine',
     },
     {
       number: 2,
@@ -46,7 +54,9 @@ export function SetupOverviewStep() {
   return (
     <OnboardingContainer
       title="Setup Overview"
-      description="MyMeeting requires that you download the Transcription & Summarization AI models for the software to work."
+      description={speechIncluded
+        ? 'Transcription works right away. An offline summary model downloads in the background.'
+        : 'MyMeeting requires that you download the Transcription & Summarization AI models for the software to work.'}
       step={2}
       totalSteps={isMac ? 4 : 3}
     >
